@@ -64,7 +64,7 @@
     {
       "name": "brew-tidy",
       "displayName": "clang-tidy baseline build with Homebrew dependencies",
-      "description": "macOS debug build that exports the compile commands scripts/tidy-count.sh reads",
+      "description": "macOS debug build that exports the compile commands the clang-tidy-baseline hook reads",
       "inherits": "brew",
       "binaryDir": "build-tidy",
       "cacheVariables": {

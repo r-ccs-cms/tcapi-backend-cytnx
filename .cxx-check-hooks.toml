@@ -1,0 +1,32 @@
+# Configuration of the hooks from https://github.com/ultimatile/cxx-check-hooks
+# that .pre-commit-config.yaml lists; that repository's README describes the keys.
+
+[iwyu]
+# The removal keeps a header an earlier configure generated from being read.
+configure = [
+  ["cmake", "-E", "rm", "-rf", "build-iwyu/include"],
+  ["cmake", "--fresh", "--preset", "brew", "-B", "build-iwyu", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON"],
+]
+build-dir = "build-iwyu"
+headers = ["include/tcapi"]
+sources = ["source"]
+untracked = ["include", "external/Cytnx/include"]
+submodules = ["external/Cytnx"]
+# Maps macOS's <_stdlib.h> to <cstdlib>.
+mapping-files = ["iwyu.imp"]
+iwyu-args = ["--no_fwd_decls"]
+version = "0.27"
+
+# Cytnx's own headers map to <cytnx.hpp>, its public header.
+[[iwyu.map-headers]]
+dir = "external/Cytnx/include"
+suffix = ".hpp"
+to = "<cytnx.hpp>"
+
+[clang-tidy]
+build-dir = "build-tidy"
+configure-hint = "cmake --preset brew-tidy"
+sources = ["source"]
+read = ["include"]
+template-dirs = ["include"]
+baseline = ".clang-tidy-baseline"

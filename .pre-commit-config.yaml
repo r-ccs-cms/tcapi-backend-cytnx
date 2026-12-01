@@ -1,6 +1,6 @@
 # pre-commit builds a Python hook's environment with the Python pre-commit
-# runs on, and shellcheck-py v0.11.0.1 needs Python 3.9 or later, as pre-commit
-# does from 3.6.0. An older pre-commit rejects this file before it builds any
+# runs on, and cxx-check-hooks needs Python 3.9 or later, as pre-commit does
+# from 3.6.0. An older pre-commit rejects this file before it builds any
 # hook's environment.
 minimum_pre_commit_version: "3.6.0"
 # `pre-commit install` installs these hook types; git runs pre-merge-commit,
@@ -27,53 +27,16 @@ repos:
     hooks:
       - id: clang-format
         types_or: [c++, c, cuda]
-  - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: v0.11.0.1
+  # Both hooks read .cxx-check-hooks.toml. The manual stage runs them by hand:
+  #   pre-commit run clang-tidy-baseline --hook-stage manual
+  - repo: https://github.com/ultimatile/cxx-check-hooks
+    rev: 69677c52da9eba50dfc8c578ff6dc6a3846baa40
     hooks:
-      - id: shellcheck
-  - repo: https://github.com/scop/pre-commit-shfmt
-    rev: v3.14.1-1
-    hooks:
-      # Formats shell scripts with -i 2 -ci -bn, the flags shfmt's manual
-      # gives as closely resembling Google's shell style guide, since
-      # .clang-format bases C++ formatting on Google's style. The hook
-      # declares its own stages, pre-push among them, so this lists them
-      # without pre-push.
-      - id: shfmt
-        args: [--write, -i, "2", -ci, -bn]
-        stages: [pre-commit, pre-merge-commit, manual]
-  - repo: local
-    hooks:
-      # Compares clang-tidy's results with .clang-tidy-baseline. It runs on
-      # every push that adds commits, whatever files they touch, and analyzes
-      # every source, since changes outside the sources, such as to
-      # CMakeLists.txt or the script, can change the results too.
-      # pre-commit runs no pre-push hook for a branch deletion, or for a new
-      # branch whose commits are all on the remote already.
       # The requirement pins clang-tidy: pre-commit installs that PyPI wheel
       # for the hook, and its LLVM release, the first three parts of its
       # version, is the one .clang-tidy-baseline records, so the two change
-      # together. scripts/tidy-count.sh reads the pin from
-      # this file. The manual stage runs the check by hand:
-      #   pre-commit run clang-tidy-baseline --hook-stage manual
-      # env -u keeps a CLANG_TIDY exported for another comparison from
-      # replacing the pinned clang-tidy, which the script would otherwise run.
+      # together. It is named here, though the hook has a default, so that a
+      # new rev does not change it.
       - id: clang-tidy-baseline
-        name: clang-tidy baseline
-        entry: env -u CLANG_TIDY scripts/tidy-count.sh --check
-        language: python
         additional_dependencies: ["clang-tidy==23.1.4"]
-        pass_filenames: false
-        always_run: true
-        stages: [pre-push, manual]
-      # Runs include-what-you-use on every header under include/tcapi/. It runs
-      # whatever files the commit changes: pre-commit passes a hook no deleted
-      # file, nor, under the default types, a submodule, and a change outside
-      # the headers, such as to CMakeLists.txt or Cytnx, can change the results.
       - id: iwyu
-        name: include-what-you-use
-        entry: scripts/iwyu-check.py
-        language: python
-        pass_filenames: false
-        always_run: true
-        stages: [pre-commit, pre-merge-commit, manual]
