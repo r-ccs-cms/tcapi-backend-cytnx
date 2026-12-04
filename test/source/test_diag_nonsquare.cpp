@@ -48,11 +48,21 @@ namespace {
     });
   }
 
-  // The {2, 3} transpose of a {3, 2} input with main diagonal `diagonal`, left
-  // non-contiguous by tcapi::transpose.
-  Tensor make_transposed_input(tcapi::context_handle_t<Tensor>& ctx,
-                               const std::vector<Elem>& diagonal) {
-    Tensor m = make_input(ctx, 3, 2, diagonal);
+  // A second-order input of shape {rows, cols} with main diagonal `diagonal`.
+  // A transposed one is the transpose of the {cols, rows} input with that
+  // diagonal, left non-contiguous by tcapi::transpose.
+  struct Input {
+    std::size_t rows;
+    std::size_t cols;
+    std::vector<Elem> diagonal;
+    bool transposed;
+  };
+
+  Tensor make(tcapi::context_handle_t<Tensor>& ctx, const Input& in) {
+    if (!in.transposed) {
+      return make_input(ctx, in.rows, in.cols, in.diagonal);
+    }
+    Tensor m = make_input(ctx, in.cols, in.rows, in.diagonal);
     tcapi::transpose(ctx, m, {1, 0});
     REQUIRE_FALSE(m.backend.is_contiguous());
     return m;
@@ -67,49 +77,47 @@ namespace {
     }
   }
 
-  const std::vector<Elem> wide_diagonal = {7.5, -8.5};
-  const std::vector<Elem> tall_diagonal = {4.5, -5.5};
-  const std::vector<Elem> transposed_diagonal = {1.5, -2.5};
+  void check_inplace(tcapi::context_handle_t<Tensor>& ctx, const Input& in) {
+    Tensor m = make(ctx, in);
+    tcapi::diag(ctx, m);
+    check_diagonal(ctx, m, in.diagonal);
+  }
+
+  void check_outofplace(tcapi::context_handle_t<Tensor>& ctx, const Input& in) {
+    const Tensor m = make(ctx, in);
+    Tensor v;
+    tcapi::diag(ctx, m, v);
+    check_diagonal(ctx, v, in.diagonal);
+  }
+
+  const Input wide = {2, 3, {7.5, -8.5}, false};
+  const Input tall = {3, 2, {4.5, -5.5}, false};
+  const Input transposed = {2, 3, {1.5, -2.5}, true};
 
 }  // namespace
 
 TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a wide {2, 3} tensor in place") {
-  Tensor m = make_input(ctx, 2, 3, wide_diagonal);
-  tcapi::diag(ctx, m);
-  check_diagonal(ctx, m, wide_diagonal);
+  check_inplace(ctx, wide);
 }
 
 TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a wide {2, 3} tensor out of place") {
-  const Tensor m = make_input(ctx, 2, 3, wide_diagonal);
-  Tensor v;
-  tcapi::diag(ctx, m, v);
-  check_diagonal(ctx, v, wide_diagonal);
+  check_outofplace(ctx, wide);
 }
 
 TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a tall {3, 2} tensor in place") {
-  Tensor m = make_input(ctx, 3, 2, tall_diagonal);
-  tcapi::diag(ctx, m);
-  check_diagonal(ctx, m, tall_diagonal);
+  check_inplace(ctx, tall);
 }
 
 TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a tall {3, 2} tensor out of place") {
-  const Tensor m = make_input(ctx, 3, 2, tall_diagonal);
-  Tensor v;
-  tcapi::diag(ctx, m, v);
-  check_diagonal(ctx, v, tall_diagonal);
+  check_outofplace(ctx, tall);
 }
 
 TEST_CASE_FIXTURE(Fixture,
                   "diag extracts the diagonal of a transposed (non-contiguous) tensor in place") {
-  Tensor m = make_transposed_input(ctx, transposed_diagonal);
-  tcapi::diag(ctx, m);
-  check_diagonal(ctx, m, transposed_diagonal);
+  check_inplace(ctx, transposed);
 }
 
 TEST_CASE_FIXTURE(
     Fixture, "diag extracts the diagonal of a transposed (non-contiguous) tensor out of place") {
-  const Tensor m = make_transposed_input(ctx, transposed_diagonal);
-  Tensor v;
-  tcapi::diag(ctx, m, v);
-  check_diagonal(ctx, v, transposed_diagonal);
+  check_outofplace(ctx, transposed);
 }
