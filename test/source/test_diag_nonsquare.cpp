@@ -3,8 +3,10 @@
 // gives a second-order input of shape {M, N} the main diagonal of length
 // min(M, N), defined by logical elements, not by storage.
 //
-// Element (i, j) of each input is d_i on the diagonal and the distinct
-// 0.25 + N * i + j off it, N being the column count, so a read of an
+// Element (i, j) of each matrix make_input builds is d_i on the diagonal and
+// the distinct 0.25 + N * i + j off it, N being the column count; the
+// transposed input holds the (j, i) of such a {3, 2} matrix at (i, j). Off the
+// diagonal every value ends in .25 and on it in .5, so a read of an
 // off-diagonal element gives a value no diagonal element holds; the diagonal
 // values differ from each other too, so neither does a read of another
 // diagonal element.
