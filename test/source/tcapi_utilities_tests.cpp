@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include <tcapi/tcapi.h>
 
+#include <cerrno>
 #include <complex>
 #include <type_traits>
 #include <vector>
@@ -36,6 +37,10 @@ TEST_CASE("TCAPI_VERBOSE Environment Variable Support") {
     CHECK(tcapi::detail::parse_verbose_level("4294967297") == 2);
     CHECK(tcapi::detail::parse_verbose_level("99999999999999999999999") == 2);
     CHECK(tcapi::detail::parse_verbose_level("-99999999999999999999999") == 0);
+    // A value beyond the range of long leaves errno as it was.
+    errno = EDOM;
+    CHECK(tcapi::detail::parse_verbose_level("99999999999999999999999") == 2);
+    CHECK(errno == EDOM);
   }
 
   SUBCASE("Timer functionality") {

@@ -1,6 +1,7 @@
 #include "tcapi/debugging.h"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdlib>
 #include <iomanip>
@@ -16,8 +17,11 @@ namespace tcapi::detail {
       return 0;
     }
     // strtol returns 0 when there is no integer to read, and LONG_MAX or LONG_MIN for one beyond
-    // the range of long.
+    // the range of long, for which it also sets errno to ERANGE. The caller's errno is restored,
+    // since this runs inside whichever TCAPI call first reads the level.
+    const int saved_errno = errno;
     const long parsed = std::strtol(value, nullptr, 10);
+    errno = saved_errno;
     return static_cast<int>(std::clamp(parsed, 0L, 2L));
   }
 
