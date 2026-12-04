@@ -141,6 +141,17 @@ namespace tcapi {
     template <typename T> std::span<const T> storage_values(const cytnx::Tensor& t) {
       return {t.storage().template data<T>(), t.storage().size()};
     }
+
+    /// The elements of `t`, which must be on the CPU, read in storage order as `T`, which must be
+    /// the type of the elements it holds. Unlike storage_values, it does not synchronize the GPU,
+    /// so it suits a tensor already copied to the host. Throws std::logic_error when `t` is not on
+    /// the CPU.
+    template <typename T> std::span<const T> host_values(const cytnx::Tensor& t) {
+      if (t.device() != cytnx::Device.cpu) {
+        throw std::logic_error("tcapi: host_values needs a tensor on the CPU");
+      }
+      return {t.template ptr_as<T>(), t.storage().size()};
+    }
   }  // namespace detail
 
   // Template implementations
@@ -1072,8 +1083,9 @@ namespace tcapi {
 
     bond_dim_t<TenT> bond_dim = s_backend.shape()[0];
 
-    // Every read of a singular value below goes through a host copy. to() returns the tensor itself
-    // when it is already on the host, so the CPU path pays nothing for this.
+    // Every read of a singular value below goes through a host copy, which host_values reads
+    // without synchronizing the GPU. to() returns the tensor itself when it is already on the
+    // host, so the CPU path pays nothing for this.
     auto s_host = s_backend.to(cytnx::Device.cpu);
 
     // The largest singular value, which the SVD returns first. Every square
@@ -1088,10 +1100,10 @@ namespace tcapi {
         return 0.0;
       }
       if (s_host.dtype() == cytnx::Type.Double) {
-        return detail::storage_values<double>(s_host).front();
+        return detail::host_values<double>(s_host).front();
       }
       if (s_host.dtype() == cytnx::Type.Float) {
-        return static_cast<double>(detail::storage_values<float>(s_host).front());
+        return static_cast<double>(detail::host_values<float>(s_host).front());
       }
       return 0.0;
     }();
@@ -1109,7 +1121,7 @@ namespace tcapi {
               return s.dtype() == cytnx::Type.Double || s.dtype() == cytnx::Type.Float;
             }
             if (s.dtype() == cytnx::Type.Double) {
-              const auto s_data = detail::storage_values<double>(s);
+              const auto s_data = detail::host_values<double>(s);
               for (bond_dim_t<TenT> i = begin; i < end; ++i) {
                 const double v = static_cast<double>(s_data[i]) / s_max;
                 out += v * v;
@@ -1117,7 +1129,7 @@ namespace tcapi {
               return true;
             }
             if (s.dtype() == cytnx::Type.Float) {
-              const auto s_data = detail::storage_values<float>(s);
+              const auto s_data = detail::host_values<float>(s);
               for (bond_dim_t<TenT> i = begin; i < end; ++i) {
                 const double v = static_cast<double>(s_data[i]) / s_max;
                 out += v * v;
@@ -1208,9 +1220,9 @@ namespace tcapi {
         return chosen;
       };
       if (s_host.dtype() == cytnx::Type.Double) {
-        new_bond_dim = select_chi(detail::storage_values<double>(s_host));
+        new_bond_dim = select_chi(detail::host_values<double>(s_host));
       } else if (s_host.dtype() == cytnx::Type.Float) {
-        new_bond_dim = select_chi(detail::storage_values<float>(s_host));
+        new_bond_dim = select_chi(detail::host_values<float>(s_host));
       }
     }
 
@@ -1446,7 +1458,7 @@ namespace tcapi {
     cytnx::Tensor magnitude
         = cytnx::linalg::Abs(diff).astype(cytnx::Type.Double).to(cytnx::Device.cpu).contiguous();
     const double eps_magnitude = std::abs(static_cast<double>(epsilon));
-    return std::ranges::all_of(detail::storage_values<double>(magnitude),
+    return std::ranges::all_of(detail::host_values<double>(magnitude),
                                [eps_magnitude](double m) { return m <= eps_magnitude; });
   }
 
@@ -1878,7 +1890,10 @@ namespace tcapi {
   template <typename TenT>
   TenT fill(context_handle_t<TenT>& ctx, const shape_t<TenT>& shape, elem_t<TenT> v) {
     TenT result = allocate<TenT>(ctx, shape);
-    result.backend.fill(v);
+    // Written on the host rather than with cytnx::Tensor::fill, whose CUDA kernel indexes in 32
+    // bits and returns before it finishes: the host writes are complete when fill returns, for any
+    // size.
+    std::ranges::fill(detail::storage_values<elem_t<TenT>>(result.backend), v);
     return result;
   }
 
