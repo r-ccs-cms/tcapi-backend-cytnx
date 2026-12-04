@@ -36,7 +36,7 @@ namespace {
   using ElemCoors = tcapi::elem_coors_t<Tensor>;
   using Fixture = tcapict::tcapi_test_fixture<Tensor>;
 
-  // Element (i, j) of an input with `cols` columns and main diagonal `diagonal`.
+  // Element (i, j) of the `cols`-column matrix make_input builds with main diagonal `diagonal`.
   Elem input_value(const std::vector<Elem>& diagonal, std::size_t cols, std::size_t i,
                    std::size_t j) {
     return i == j ? diagonal[i] : 0.25 + static_cast<Elem>(cols * i + j);
