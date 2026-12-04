@@ -4,8 +4,10 @@
 // min(M, N), defined by logical elements, not by storage.
 //
 // Element (i, j) of each input is d_i on the diagonal and the distinct
-// 0.25 + N * i + j off it, N being the column count, so a read of any other
-// element gives a value no diagonal element holds.
+// 0.25 + N * i + j off it, N being the column count, so a read of an
+// off-diagonal element gives a value no diagonal element holds; the diagonal
+// values differ from each other too, so neither does a read of another
+// diagonal element.
 //
 // The wide and tall inputs reject reading (i, i) of a contiguous {M, N}
 // matrix at storage offset i * (M + 1). The transposed input, a {3, 2} matrix
@@ -20,6 +22,7 @@
 #include <cytnx.hpp>
 #include <vector>
 
+#include "matrix_fill.h"
 #include "tcapi/tcapi.h"
 #include "tcapict/fixture.h"
 
@@ -40,14 +43,9 @@ namespace {
   Tensor make_input(tcapi::context_handle_t<Tensor>& ctx, std::size_t rows, std::size_t cols,
                     const std::vector<Elem>& diagonal) {
     REQUIRE(diagonal.size() == std::min(rows, cols));
-    Tensor m = tcapi::zeros<Tensor>(ctx, {rows, cols});
-    for (std::size_t i = 0; i < rows; ++i) {
-      for (std::size_t j = 0; j < cols; ++j) {
-        tcapi::set_elem(ctx, m, ElemCoors{static_cast<ElemCoor>(i), static_cast<ElemCoor>(j)},
-                        input_value(diagonal, cols, i, j));
-      }
-    }
-    return m;
+    return matrix_from<Tensor>(ctx, rows, cols, [&](std::size_t i, std::size_t j) {
+      return input_value(diagonal, cols, i, j);
+    });
   }
 
   // The {2, 3} transpose of a {3, 2} input with main diagonal `diagonal`, left
