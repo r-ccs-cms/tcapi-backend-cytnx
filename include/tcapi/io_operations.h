@@ -69,7 +69,7 @@ namespace tcapi {
    * through unchanged.
    */
   template <typename TenT, typename Storage>
-  // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::save takes Storage&& by specification so that a temporary binds, and writes to strg without consuming it
+  // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::save takes Storage&& by specification so that a temporary binds, and writes to strg without moving from it
   inline void save(context_handle_t<TenT>& ctx, const TenT& a, Storage&& strg) {
     detail::storage_adapter<TenT, std::decay_t<Storage>>::save(ctx, a, strg);
   }

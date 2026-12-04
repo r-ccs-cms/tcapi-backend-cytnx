@@ -265,7 +265,7 @@ namespace tcapi::detail {
                          std::enable_if_t<is_input_stream_v<Storage>>> {
     template <typename StorageLike> static void load(
         context_handle_t<CytnxTensor<ElemT>>& ctx,
-        // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): binds a temporary stream as well, and reads from strg without consuming it
+        // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): binds a temporary stream as well, and reads from strg without moving from it
         StorageLike&& strg, CytnxTensor<ElemT>& a) {
       (void)ctx;
       auto tmp_path = make_temp_cytn_file();

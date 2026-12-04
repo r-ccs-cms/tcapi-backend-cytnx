@@ -2,6 +2,7 @@
 #include <tcapi/tcapi.h>
 
 #include <complex>
+#include <type_traits>
 #include <vector>
 
 TEST_CASE("TCAPI_VERBOSE Environment Variable Support") {
@@ -21,8 +22,28 @@ TEST_CASE("TCAPI_VERBOSE Environment Variable Support") {
     CHECK(is_verbose(3) == false);
   }
 
+  SUBCASE("Parsing a TCAPI_VERBOSE value") {
+    CHECK(detail::parse_verbose_level("0") == 0);
+    CHECK(detail::parse_verbose_level("1") == 1);
+    CHECK(detail::parse_verbose_level("2") == 2);
+    CHECK(detail::parse_verbose_level(" 2x") == 2);
+    CHECK(detail::parse_verbose_level("") == 0);
+    CHECK(detail::parse_verbose_level("verbose") == 0);
+    CHECK(detail::parse_verbose_level("7") == 2);
+    CHECK(detail::parse_verbose_level("-3") == 0);
+    // Past the range of a 32-bit int, then of a 64-bit long.
+    CHECK(detail::parse_verbose_level("4294967297") == 2);
+    CHECK(detail::parse_verbose_level("99999999999999999999999") == 2);
+    CHECK(detail::parse_verbose_level("-99999999999999999999999") == 0);
+  }
+
   SUBCASE("Timer functionality") {
     CHECK_NOTHROW({ Timer t("test_timer"); });
+    // Each Timer reports at most once, when its scope ends, so none is copied or moved.
+    static_assert(!std::is_copy_constructible_v<Timer>);
+    static_assert(!std::is_copy_assignable_v<Timer>);
+    static_assert(!std::is_move_constructible_v<Timer>);
+    static_assert(!std::is_move_assignable_v<Timer>);
   }
 
   SUBCASE("Function entry logging") {

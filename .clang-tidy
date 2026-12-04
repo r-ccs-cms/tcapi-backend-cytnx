@@ -67,8 +67,10 @@ CheckOptions:
     value: lower_case
   - key: readability-identifier-naming.TemplateParameterCase
     value: CamelCase
-  # Cytnx's names are reached through <cytnx.hpp>, its public header, not
-  # through the internal headers that declare them, as iwyu's map-headers in
-  # .cxx-check-hooks.toml also has it.
+  # Cytnx's names are reached through <cytnx.hpp>, its public header, as iwyu's
+  # map-headers in .cxx-check-hooks.toml has it. include-cleaner cannot be told
+  # that, so it does not judge Cytnx's headers at all, <cytnx.hpp> among them:
+  # it would ask for the internal header declaring each name, and then call
+  # <cytnx.hpp> unused.
   - key: misc-include-cleaner.IgnoreHeaders
     value: 'Cytnx/include/.*'

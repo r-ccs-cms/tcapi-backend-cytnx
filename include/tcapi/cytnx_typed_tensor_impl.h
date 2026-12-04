@@ -129,9 +129,16 @@ namespace tcapi {
       return out.same_data(t) ? out.clone() : out;
     }
 
-    /// The elements of `t`, a host tensor of element type `T`, as a span over its storage.
-    template <typename T> std::span<const T> host_values(const cytnx::Tensor& t) {
-      return {t.template ptr_as<T>(), t.storage().size()};
+    /// The elements of `t`'s storage, read as `T`, which must be the type of the elements it
+    /// holds. The host can read and write through the span on any device: Cytnx allocates GPU
+    /// storage as CUDA managed memory, and Storage::data calls cudaDeviceSynchronize first.
+    template <typename T> std::span<T> storage_values(cytnx::Tensor& t) {
+      return {t.storage().template data<T>(), t.storage().size()};
+    }
+
+    /// As above, read-only for a const `t`.
+    template <typename T> std::span<const T> storage_values(const cytnx::Tensor& t) {
+      return {t.storage().template data<T>(), t.storage().size()};
     }
   }  // namespace detail
 
@@ -152,10 +159,7 @@ namespace tcapi {
   // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::for_each takes Func&& by specification and calls f per element
   void for_each(context_handle_t<TenT>& ctx, TenT& inout, Func&& f) {
     // Direct access to underlying storage for performance
-    const std::span data(inout.backend.storage().template data<elem_t<TenT>>(),
-                         inout.backend.storage().size());
-
-    for (auto& elem : data) {
+    for (auto& elem : detail::storage_values<elem_t<TenT>>(inout.backend)) {
       f(elem);
     }
   }
@@ -165,10 +169,7 @@ namespace tcapi {
   // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::for_each takes Func&& by specification and calls f per element
   void for_each(context_handle_t<TenT>& ctx, const TenT& in, Func&& f) {
     // Direct access to underlying storage for performance
-    const std::span<const elem_t<TenT>> data(in.backend.storage().template data<elem_t<TenT>>(),
-                                             in.backend.storage().size());
-
-    for (const auto& elem : data) {
+    for (const auto& elem : detail::storage_values<elem_t<TenT>>(in.backend)) {
       f(elem);
     }
   }
@@ -402,8 +403,8 @@ namespace tcapi {
       auto dim = static_cast<cytnx::cytnx_uint64>(inout.backend.shape()[0]);
       auto result = cytnx::zeros({dim, dim}, detail::elem_to_cytnx_type<elem_t<TenT>>(), ctx.get());
 
-      const std::span data(inout.backend.storage().template data<elem_t<TenT>>(), dim);
-      const std::span result_data(result.storage().template data<elem_t<TenT>>(), dim * dim);
+      const auto data = detail::storage_values<elem_t<TenT>>(inout.backend);
+      const auto result_data = detail::storage_values<elem_t<TenT>>(result);
 
       for (cytnx::cytnx_uint64 i = 0; i < dim; ++i) {
         result_data[i * dim + i] = data[i];
@@ -417,9 +418,8 @@ namespace tcapi {
       auto result = cytnx::zeros({dim}, detail::elem_to_cytnx_type<elem_t<TenT>>(), ctx.get());
 
       auto rows = inout.backend.shape()[0];
-      const std::span in_data(inout.backend.storage().template data<elem_t<TenT>>(),
-                              inout.backend.storage().size());
-      const std::span result_data(result.storage().template data<elem_t<TenT>>(), dim);
+      const auto in_data = detail::storage_values<elem_t<TenT>>(inout.backend);
+      const auto result_data = detail::storage_values<elem_t<TenT>>(result);
 
       for (cytnx::cytnx_uint64 i = 0; i < dim; ++i) {
         result_data[i] = in_data[i * rows + i];
@@ -1071,9 +1071,7 @@ namespace tcapi {
 
     bond_dim_t<TenT> bond_dim = s_backend.shape()[0];
 
-    // Every read of a singular value below goes through a host copy. ptr_as
-    // hands back the raw storage pointer, which under a CUDA context is device
-    // memory these loops cannot dereference. to() returns the tensor itself
+    // Every read of a singular value below goes through a host copy. to() returns the tensor itself
     // when it is already on the host, so the CPU path pays nothing for this.
     auto s_host = s_backend.to(cytnx::Device.cpu);
 
@@ -1089,10 +1087,10 @@ namespace tcapi {
         return 0.0;
       }
       if (s_host.dtype() == cytnx::Type.Double) {
-        return detail::host_values<double>(s_host).front();
+        return detail::storage_values<double>(s_host).front();
       }
       if (s_host.dtype() == cytnx::Type.Float) {
-        return static_cast<double>(detail::host_values<float>(s_host).front());
+        return static_cast<double>(detail::storage_values<float>(s_host).front());
       }
       return 0.0;
     }();
@@ -1110,7 +1108,7 @@ namespace tcapi {
               return s.dtype() == cytnx::Type.Double || s.dtype() == cytnx::Type.Float;
             }
             if (s.dtype() == cytnx::Type.Double) {
-              const auto s_data = detail::host_values<double>(s);
+              const auto s_data = detail::storage_values<double>(s);
               for (bond_dim_t<TenT> i = begin; i < end; ++i) {
                 const double v = static_cast<double>(s_data[i]) / s_max;
                 out += v * v;
@@ -1118,7 +1116,7 @@ namespace tcapi {
               return true;
             }
             if (s.dtype() == cytnx::Type.Float) {
-              const auto s_data = detail::host_values<float>(s);
+              const auto s_data = detail::storage_values<float>(s);
               for (bond_dim_t<TenT> i = begin; i < end; ++i) {
                 const double v = static_cast<double>(s_data[i]) / s_max;
                 out += v * v;
@@ -1209,9 +1207,9 @@ namespace tcapi {
         return chosen;
       };
       if (s_host.dtype() == cytnx::Type.Double) {
-        new_bond_dim = select_chi(detail::host_values<double>(s_host));
+        new_bond_dim = select_chi(detail::storage_values<double>(s_host));
       } else if (s_host.dtype() == cytnx::Type.Float) {
-        new_bond_dim = select_chi(detail::host_values<float>(s_host));
+        new_bond_dim = select_chi(detail::storage_values<float>(s_host));
       }
     }
 
@@ -1442,13 +1440,12 @@ namespace tcapi {
     // shapes match and max_i |a_i - b_i| <= epsilon, |.| the modulus for
     // complex elements. Testing every element against epsilon, rather than
     // taking a maximum first, also makes a NaN difference fail the comparison.
-    // The magnitudes are read through a host pointer, so they move to the CPU
-    // first, as svd's singular values do.
+    // The magnitudes are read on the host after a move to the CPU.
     cytnx::Tensor diff = a.backend - b.backend;
     cytnx::Tensor magnitude
         = cytnx::linalg::Abs(diff).astype(cytnx::Type.Double).to(cytnx::Device.cpu).contiguous();
     const double eps_magnitude = std::abs(static_cast<double>(epsilon));
-    return std::ranges::all_of(detail::host_values<double>(magnitude),
+    return std::ranges::all_of(detail::storage_values<double>(magnitude),
                                [eps_magnitude](double m) { return m <= eps_magnitude; });
   }
 
@@ -1875,23 +1872,14 @@ namespace tcapi {
       context_handle_t<CytnxTensor<cytnx::cytnx_complex64>>& ctx,
       const shape_t<CytnxTensor<cytnx::cytnx_complex64>>& shape);
 
-  // Forward declarations for fill specializations
-  template <> CytnxTensor<cytnx::cytnx_double> fill<CytnxTensor<cytnx::cytnx_double>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_double>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_double>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_double>> value);
-  template <> CytnxTensor<cytnx::cytnx_float> fill<CytnxTensor<cytnx::cytnx_float>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_float>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_float>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_float>> value);
-  template <> CytnxTensor<cytnx::cytnx_complex128> fill<CytnxTensor<cytnx::cytnx_complex128>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_complex128>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_complex128>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_complex128>> value);
-  template <> CytnxTensor<cytnx::cytnx_complex64> fill<CytnxTensor<cytnx::cytnx_complex64>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_complex64>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_complex64>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_complex64>> value);
+  // fill - allocate selects the dtype for the element type, so one definition serves every
+  // supported element type
+  template <typename TenT>
+  TenT fill(context_handle_t<TenT>& ctx, const shape_t<TenT>& shape, elem_t<TenT> v) {
+    TenT result = allocate<TenT>(ctx, shape);
+    result.backend.fill(v);
+    return result;
+  }
 
   // Explicit specializations for zeros for all supported element types
   template <> inline CytnxTensor<cytnx::cytnx_double> zeros<CytnxTensor<cytnx::cytnx_double>>(
@@ -1917,48 +1905,6 @@ namespace tcapi {
       context_handle_t<CytnxTensor<cytnx::cytnx_complex64>>& ctx,
       const shape_t<CytnxTensor<cytnx::cytnx_complex64>>& shape) {
     return fill<CytnxTensor<cytnx::cytnx_complex64>>(ctx, shape, std::complex<float>(0.0F, 0.0F));
-  }
-
-  // Explicit specializations for fill for all supported element types
-  template <> inline CytnxTensor<cytnx::cytnx_double> fill<CytnxTensor<cytnx::cytnx_double>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_double>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_double>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_double>> value) {
-    auto result = allocate<CytnxTensor<cytnx::cytnx_double>>(ctx, shape);
-    std::fill_n(result.backend.storage().template data<cytnx::cytnx_double>(),
-                result.backend.storage().size(), value);
-    return result;
-  }
-
-  template <> inline CytnxTensor<cytnx::cytnx_float> fill<CytnxTensor<cytnx::cytnx_float>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_float>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_float>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_float>> value) {
-    auto result = allocate<CytnxTensor<cytnx::cytnx_float>>(ctx, shape);
-    std::fill_n(result.backend.storage().template data<cytnx::cytnx_float>(),
-                result.backend.storage().size(), value);
-    return result;
-  }
-
-  template <>
-  inline CytnxTensor<cytnx::cytnx_complex128> fill<CytnxTensor<cytnx::cytnx_complex128>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_complex128>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_complex128>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_complex128>> value) {
-    auto result = allocate<CytnxTensor<cytnx::cytnx_complex128>>(ctx, shape);
-    std::fill_n(result.backend.storage().template data<cytnx::cytnx_complex128>(),
-                result.backend.storage().size(), value);
-    return result;
-  }
-
-  template <> inline CytnxTensor<cytnx::cytnx_complex64> fill<CytnxTensor<cytnx::cytnx_complex64>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_complex64>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_complex64>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_complex64>> value) {
-    auto result = allocate<CytnxTensor<cytnx::cytnx_complex64>>(ctx, shape);
-    std::fill_n(result.backend.storage().template data<cytnx::cytnx_complex64>(),
-                result.backend.storage().size(), value);
-    return result;
   }
 
   // Explicit specializations for allocate - implementations

@@ -17,17 +17,20 @@ namespace tcapi::debug {
     if (verbose_level == -1) {
       const char* env_var = std::getenv("TCAPI_VERBOSE");
       if (env_var) {
-        // strtol, as atoi did, reads a leading integer and gives 0 when there is none; unlike
-        // atoi, it saturates instead of overflowing on a value out of range.
-        const long parsed = std::strtol(env_var, nullptr, 10);
-        // Clamp to valid range [0, 2]
-        verbose_level = static_cast<int>(std::clamp(parsed, 0L, 2L));
+        verbose_level = detail::parse_verbose_level(env_var);
       } else {
         verbose_level = 0;  // Default: no verbose output
       }
     }
 
     return verbose_level;
+  }
+
+  int detail::parse_verbose_level(const char* value) {
+    // strtol returns 0 when there is no integer to read, and LONG_MAX or LONG_MIN for one beyond
+    // the range of long.
+    const long parsed = std::strtol(value, nullptr, 10);
+    return static_cast<int>(std::clamp(parsed, 0L, 2L));
   }
 
   bool is_verbose(int level) { return get_verbose_level() >= level; }
@@ -41,7 +44,7 @@ namespace tcapi::debug {
     if (!tensor_info.empty()) {
       std::cout << " - " << tensor_info;
     }
-    // Flushed, as std::endl did, so that the trace is out before a later crash.
+    // Flushed, so that the trace is out before a later crash.
     std::cout << '\n' << std::flush;
   }
 

@@ -12,6 +12,19 @@ namespace tcapi::debug {
    */
   int get_verbose_level();
 
+  namespace detail {
+
+    /**
+     * @brief Read a TCAPI_VERBOSE value as a verbose level, as get_verbose_level does
+     *
+     * @param value The variable's value
+     * @return int The leading base-10 integer of `value`, after any whitespace, clamped to
+     * [0, 2]; 0 when `value` has none. A value beyond the range of long clamps like any other.
+     */
+    int parse_verbose_level(const char* value);
+
+  }  // namespace detail
+
   /**
    * @brief Check if verbose output is enabled
    *
@@ -31,7 +44,7 @@ namespace tcapi::debug {
   /**
    * @brief RAII timer for measuring function execution time
    *
-   * Not copyable or movable: each Timer reports once, when the scope it times ends.
+   * Not copyable or movable: each Timer reports at most once, when the scope it times ends.
    */
   class Timer {
   public:
