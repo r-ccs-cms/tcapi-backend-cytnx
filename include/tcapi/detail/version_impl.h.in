@@ -15,7 +15,7 @@ namespace tcapi {
 
 // Specialization for CytnxTensor with any element type
 template <typename ElemT>
-std::string version(CytnxTensor<ElemT>*) {
+std::string version(CytnxTensor<ElemT>* /*tag*/) {
   return "@TCAPI_SPEC_VERSION@";
 }
 

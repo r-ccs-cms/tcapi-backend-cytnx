@@ -1,9 +1,7 @@
-#include <cytnx.hpp>
-
-#include "tcapi/cytnx_tensor_traits.h"
-#include "tcapi/tcapi.h"
-
-// This file contains the base TCAPI implementation using Cytnx as backend
+// This file contains the base TCAPI implementation using Cytnx as backend.
+// It includes the umbrella header, which makes the library build compile every
+// header in one translation unit.
+#include "tcapi/tcapi.h"  // IWYU pragma: keep
 
 namespace tcapi {
 

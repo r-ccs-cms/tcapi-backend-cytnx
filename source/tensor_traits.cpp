@@ -1,7 +1,5 @@
 #include "tcapi/tensor_traits.h"
 
-#include <cytnx.hpp>
-
 #include "tcapi/cytnx_tensor_traits.h"
 
 namespace tcapi {

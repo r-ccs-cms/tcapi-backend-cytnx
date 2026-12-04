@@ -83,6 +83,7 @@ namespace tcapi {
     CytnxContextHandle& operator=(const CytnxContextHandle&) = default;
     CytnxContextHandle(CytnxContextHandle&&) = default;
     CytnxContextHandle& operator=(CytnxContextHandle&&) = default;
+    ~CytnxContextHandle() = default;
 
     // A call that passes the handle to an int through this conversion fails to compile. Being
     // deleted, the conversion still takes part in overload resolution, so such a call cannot
@@ -90,7 +91,7 @@ namespace tcapi {
     operator int() const = delete;
 
     // Explicit getter
-    int get() const { return value_; }
+    [[nodiscard]] int get() const { return value_; }
   };
 
 }  // namespace tcapi

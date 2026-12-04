@@ -67,3 +67,8 @@ CheckOptions:
     value: lower_case
   - key: readability-identifier-naming.TemplateParameterCase
     value: CamelCase
+  # Cytnx's names are reached through <cytnx.hpp>, its public header, not
+  # through the internal headers that declare them, as iwyu's map-headers in
+  # .cxx-check-hooks.toml also has it.
+  - key: misc-include-cleaner.IgnoreHeaders
+    value: 'Cytnx/include/.*'

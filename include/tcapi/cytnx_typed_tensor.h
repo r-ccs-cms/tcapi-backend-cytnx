@@ -3,7 +3,6 @@
 #include <cytnx.hpp>
 #include <stdexcept>
 #include <string>
-#include <utility>
 
 namespace tcapi {
 
@@ -59,9 +58,10 @@ namespace tcapi {
     /// Default constructor
     CytnxTensor() = default;
 
-    /// Construct from existing cytnx::Tensor. Throws std::invalid_argument when `t` is neither of
-    /// the dtype `ElemT` maps to nor default-constructed.
-    explicit CytnxTensor(cytnx::Tensor t) : backend(std::move(t)) {
+    /// Construct from existing cytnx::Tensor, sharing its storage. Throws std::invalid_argument
+    /// when `t` is neither of the dtype `ElemT` maps to nor default-constructed. Taken by const
+    /// reference, since cytnx::Tensor has no move operations to take it by value for.
+    explicit CytnxTensor(const cytnx::Tensor& t) : backend(t) {
       if (!detail::backend_dtype_is_valid<ElemT>(backend)) {
         throw std::invalid_argument("tcapi::CytnxTensor<" + detail::dtype_name<ElemT>()
                                     + "> cannot hold a cytnx::Tensor of dtype "

@@ -13,43 +13,35 @@ namespace tcapi {
   // These work with elem_t which is no longer a variant
 
   // real() for complex types
-  template <typename T, std::enable_if_t<std::is_same_v<T, std::complex<double>>
-                                             || std::is_same_v<T, std::complex<float>>
-                                             || std::is_same_v<T, cytnx::cytnx_complex128>
-                                             || std::is_same_v<T, cytnx::cytnx_complex64>,
-                                         int>
-                        = 0>
+  template <typename T>
+    requires std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>
+             || std::is_same_v<T, cytnx::cytnx_complex128>
+             || std::is_same_v<T, cytnx::cytnx_complex64>
   inline auto real(const T& val) {
     return std::real(val);
   }
 
   // real() for real types
-  template <typename T,
-            std::enable_if_t<std::is_floating_point_v<T> || std::is_same_v<T, cytnx::cytnx_double>
-                                 || std::is_same_v<T, cytnx::cytnx_float>,
-                             int>
-            = 0>
+  template <typename T>
+    requires std::is_floating_point_v<T> || std::is_same_v<T, cytnx::cytnx_double>
+             || std::is_same_v<T, cytnx::cytnx_float>
   inline T real(const T& val) {
     return val;
   }
 
   // imag() for complex types
-  template <typename T, std::enable_if_t<std::is_same_v<T, std::complex<double>>
-                                             || std::is_same_v<T, std::complex<float>>
-                                             || std::is_same_v<T, cytnx::cytnx_complex128>
-                                             || std::is_same_v<T, cytnx::cytnx_complex64>,
-                                         int>
-                        = 0>
+  template <typename T>
+    requires std::is_same_v<T, std::complex<double>> || std::is_same_v<T, std::complex<float>>
+             || std::is_same_v<T, cytnx::cytnx_complex128>
+             || std::is_same_v<T, cytnx::cytnx_complex64>
   inline auto imag(const T& val) {
     return std::imag(val);
   }
 
   // imag() for real types
-  template <typename T,
-            std::enable_if_t<std::is_floating_point_v<T> || std::is_same_v<T, cytnx::cytnx_double>
-                                 || std::is_same_v<T, cytnx::cytnx_float>,
-                             int>
-            = 0>
+  template <typename T>
+    requires std::is_floating_point_v<T> || std::is_same_v<T, cytnx::cytnx_double>
+             || std::is_same_v<T, cytnx::cytnx_float>
   inline T imag(const T& val) {
     return T(0);
   }
@@ -64,7 +56,7 @@ namespace tcapi {
    * @param el New element value
    */
   template <typename TenT> void set_elem(context_handle_t<TenT>& ctx, TenT& a,
-                                         const elem_coors_t<TenT>& coors, const elem_t<TenT> el);
+                                         const elem_coors_t<TenT>& coors, elem_t<TenT> el);
 
   /**
    * @brief Reshape tensor (in-place version)
@@ -206,7 +198,7 @@ namespace tcapi {
    */
   template <typename TenT> TenT concatenate(context_handle_t<TenT>& ctx,
                                             const List<CRef<TenT>>& ins,
-                                            const bond_idx_t<TenT> concat_bdidx);
+                                            bond_idx_t<TenT> concat_bdidx);
 
   /**
    * @brief Stack tensors along a new bond
@@ -219,7 +211,7 @@ namespace tcapi {
    * @return Stacked tensor
    */
   template <typename TenT> TenT stack(context_handle_t<TenT>& ctx, const List<CRef<TenT>>& ins,
-                                      const bond_idx_t<TenT> stack_bdidx);
+                                      bond_idx_t<TenT> stack_bdidx);
 
   /**
    * @brief Apply function to each element (modifying version)
