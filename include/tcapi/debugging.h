@@ -3,6 +3,20 @@
 #include <chrono>
 #include <string>
 
+namespace tcapi::detail {
+
+  /**
+   * @brief Read a TCAPI_VERBOSE value as a verbose level, as debug::get_verbose_level does
+   *
+   * @param value The variable's value, or null when it is unset
+   * @return int The leading base-10 integer of `value`, after any whitespace, clamped to [0, 2];
+   * 0 when `value` is null or has no such integer. A value beyond the range of long clamps like
+   * any other.
+   */
+  int parse_verbose_level(const char* value);
+
+}  // namespace tcapi::detail
+
 namespace tcapi::debug {
 
   /**
@@ -11,19 +25,6 @@ namespace tcapi::debug {
    * @return int Verbose level: 0 = no output, 1 = function calls, 2 = timing info
    */
   int get_verbose_level();
-
-  namespace detail {
-
-    /**
-     * @brief Read a TCAPI_VERBOSE value as a verbose level, as get_verbose_level does
-     *
-     * @param value The variable's value
-     * @return int The leading base-10 integer of `value`, after any whitespace, clamped to
-     * [0, 2]; 0 when `value` has none. A value beyond the range of long clamps like any other.
-     */
-    int parse_verbose_level(const char* value);
-
-  }  // namespace detail
 
   /**
    * @brief Check if verbose output is enabled

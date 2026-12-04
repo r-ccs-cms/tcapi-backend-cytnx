@@ -9,23 +9,26 @@
 #include <string>
 #include <utility>
 
-namespace tcapi::debug {
+namespace tcapi::detail {
 
-  int get_verbose_level() {
-    // Read once, on the first call; the initialization of a static local is thread-safe.
-    static const int kVerboseLevel = [] {
-      const char* env_var = std::getenv("TCAPI_VERBOSE");
-      // Default: no verbose output
-      return env_var != nullptr ? detail::parse_verbose_level(env_var) : 0;
-    }();
-    return kVerboseLevel;
-  }
-
-  int detail::parse_verbose_level(const char* value) {
+  int parse_verbose_level(const char* value) {
+    if (value == nullptr) {
+      return 0;
+    }
     // strtol returns 0 when there is no integer to read, and LONG_MAX or LONG_MIN for one beyond
     // the range of long.
     const long parsed = std::strtol(value, nullptr, 10);
     return static_cast<int>(std::clamp(parsed, 0L, 2L));
+  }
+
+}  // namespace tcapi::detail
+
+namespace tcapi::debug {
+
+  int get_verbose_level() {
+    // Read once, on the first call; the initialization of a static local is thread-safe.
+    static const int kVerboseLevel = detail::parse_verbose_level(std::getenv("TCAPI_VERBOSE"));
+    return kVerboseLevel;
   }
 
   bool is_verbose(int level) { return get_verbose_level() >= level; }

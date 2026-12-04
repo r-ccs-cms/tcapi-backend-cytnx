@@ -23,18 +23,19 @@ TEST_CASE("TCAPI_VERBOSE Environment Variable Support") {
   }
 
   SUBCASE("Parsing a TCAPI_VERBOSE value") {
-    CHECK(detail::parse_verbose_level("0") == 0);
-    CHECK(detail::parse_verbose_level("1") == 1);
-    CHECK(detail::parse_verbose_level("2") == 2);
-    CHECK(detail::parse_verbose_level(" 2x") == 2);
-    CHECK(detail::parse_verbose_level("") == 0);
-    CHECK(detail::parse_verbose_level("verbose") == 0);
-    CHECK(detail::parse_verbose_level("7") == 2);
-    CHECK(detail::parse_verbose_level("-3") == 0);
+    CHECK(tcapi::detail::parse_verbose_level(nullptr) == 0);
+    CHECK(tcapi::detail::parse_verbose_level("0") == 0);
+    CHECK(tcapi::detail::parse_verbose_level("1") == 1);
+    CHECK(tcapi::detail::parse_verbose_level("2") == 2);
+    CHECK(tcapi::detail::parse_verbose_level(" 2x") == 2);
+    CHECK(tcapi::detail::parse_verbose_level("") == 0);
+    CHECK(tcapi::detail::parse_verbose_level("verbose") == 0);
+    CHECK(tcapi::detail::parse_verbose_level("7") == 2);
+    CHECK(tcapi::detail::parse_verbose_level("-3") == 0);
     // Past the range of a 32-bit int, then of a 64-bit long.
-    CHECK(detail::parse_verbose_level("4294967297") == 2);
-    CHECK(detail::parse_verbose_level("99999999999999999999999") == 2);
-    CHECK(detail::parse_verbose_level("-99999999999999999999999") == 0);
+    CHECK(tcapi::detail::parse_verbose_level("4294967297") == 2);
+    CHECK(tcapi::detail::parse_verbose_level("99999999999999999999999") == 2);
+    CHECK(tcapi::detail::parse_verbose_level("-99999999999999999999999") == 0);
   }
 
   SUBCASE("Timer functionality") {

@@ -130,7 +130,8 @@ namespace tcapi {
     }
 
     /// The elements of `t`'s storage, read as `T`, which must be the type of the elements it
-    /// holds. The host can read and write through the span on any device: Cytnx allocates GPU
+    /// holds. They are in storage order, which is `t`'s element order only when `t` is
+    /// contiguous. The host can read and write through the span on any device: Cytnx allocates GPU
     /// storage as CUDA managed memory, and Storage::data calls cudaDeviceSynchronize first.
     template <typename T> std::span<T> storage_values(cytnx::Tensor& t) {
       return {t.storage().template data<T>(), t.storage().size()};
