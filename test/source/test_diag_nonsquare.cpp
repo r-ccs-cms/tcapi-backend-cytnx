@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "tcapi/tcapi.h"
+#include "tcapict/fixture.h"
 
 namespace {
 
@@ -28,6 +29,7 @@ namespace {
   using Elem = tcapi::elem_t<Tensor>;
   using ElemCoor = tcapi::elem_coor_t<Tensor>;
   using ElemCoors = tcapi::elem_coors_t<Tensor>;
+  using Fixture = tcapict::tcapi_test_fixture<Tensor>;
 
   // Element (i, j) of an input with `cols` columns and main diagonal `diagonal`.
   Elem input_value(const std::vector<Elem>& diagonal, std::size_t cols, std::size_t i,
@@ -73,59 +75,43 @@ namespace {
 
 }  // namespace
 
-TEST_CASE("diag extracts the diagonal of a wide {2, 3} tensor in place") {
-  tcapi::context_handle_t<Tensor> ctx;
-  tcapi::create_context(ctx);
+TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a wide {2, 3} tensor in place") {
   Tensor m = make_input(ctx, 2, 3, wide_diagonal);
   tcapi::diag(ctx, m);
   check_diagonal(ctx, m, wide_diagonal);
-  tcapi::destroy_context(ctx);
 }
 
-TEST_CASE("diag extracts the diagonal of a wide {2, 3} tensor out of place") {
-  tcapi::context_handle_t<Tensor> ctx;
-  tcapi::create_context(ctx);
+TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a wide {2, 3} tensor out of place") {
   const Tensor m = make_input(ctx, 2, 3, wide_diagonal);
   Tensor v;
   tcapi::diag(ctx, m, v);
   check_diagonal(ctx, v, wide_diagonal);
-  tcapi::destroy_context(ctx);
 }
 
-TEST_CASE("diag extracts the diagonal of a tall {3, 2} tensor in place") {
-  tcapi::context_handle_t<Tensor> ctx;
-  tcapi::create_context(ctx);
+TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a tall {3, 2} tensor in place") {
   Tensor m = make_input(ctx, 3, 2, tall_diagonal);
   tcapi::diag(ctx, m);
   check_diagonal(ctx, m, tall_diagonal);
-  tcapi::destroy_context(ctx);
 }
 
-TEST_CASE("diag extracts the diagonal of a tall {3, 2} tensor out of place") {
-  tcapi::context_handle_t<Tensor> ctx;
-  tcapi::create_context(ctx);
+TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a tall {3, 2} tensor out of place") {
   const Tensor m = make_input(ctx, 3, 2, tall_diagonal);
   Tensor v;
   tcapi::diag(ctx, m, v);
   check_diagonal(ctx, v, tall_diagonal);
-  tcapi::destroy_context(ctx);
 }
 
-TEST_CASE("diag extracts the diagonal of a transposed (non-contiguous) tensor in place") {
-  tcapi::context_handle_t<Tensor> ctx;
-  tcapi::create_context(ctx);
+TEST_CASE_FIXTURE(Fixture,
+                  "diag extracts the diagonal of a transposed (non-contiguous) tensor in place") {
   Tensor m = make_transposed_input(ctx, transposed_diagonal);
   tcapi::diag(ctx, m);
   check_diagonal(ctx, m, transposed_diagonal);
-  tcapi::destroy_context(ctx);
 }
 
-TEST_CASE("diag extracts the diagonal of a transposed (non-contiguous) tensor out of place") {
-  tcapi::context_handle_t<Tensor> ctx;
-  tcapi::create_context(ctx);
+TEST_CASE_FIXTURE(
+    Fixture, "diag extracts the diagonal of a transposed (non-contiguous) tensor out of place") {
   const Tensor m = make_transposed_input(ctx, transposed_diagonal);
   Tensor v;
   tcapi::diag(ctx, m, v);
   check_diagonal(ctx, v, transposed_diagonal);
-  tcapi::destroy_context(ctx);
 }

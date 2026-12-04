@@ -423,10 +423,8 @@ namespace tcapi {
       auto result = cytnx::zeros({dim}, detail::elem_to_cytnx_type<elem_t<TenT>>(), ctx.get());
 
       // TCAPI V1 defines diag by logical elements. The storage of a permuted tensor, such as
-      // the result of transpose, is not in logical order; contiguous() returns a contiguous
-      // tensor unchanged and copies any other into row-major order, where (i, i) of an
-      // {M, N} matrix sits at offset i * (N + 1). The first-order branch above needs no such
-      // step: a rank-1 tensor's only permutation is the identity, so it is always contiguous.
+      // the result of transpose, is not in logical order; the storage of contiguous()'s result
+      // is, row by row, so (i, i) of an {M, N} matrix sits at offset i * (N + 1).
       const cytnx::Tensor in = inout.backend.contiguous();
       const auto cols = in.shape()[1];
       const auto* in_data = in.storage().template data<elem_t<TenT>>();
