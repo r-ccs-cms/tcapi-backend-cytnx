@@ -12,18 +12,13 @@
 namespace tcapi::debug {
 
   int get_verbose_level() {
-    static int verbose_level = -1;  // Cache the result
-
-    if (verbose_level == -1) {
+    // Read once, on the first call; the initialization of a static local is thread-safe.
+    static const int kVerboseLevel = [] {
       const char* env_var = std::getenv("TCAPI_VERBOSE");
-      if (env_var) {
-        verbose_level = detail::parse_verbose_level(env_var);
-      } else {
-        verbose_level = 0;  // Default: no verbose output
-      }
-    }
-
-    return verbose_level;
+      // Default: no verbose output
+      return env_var != nullptr ? detail::parse_verbose_level(env_var) : 0;
+    }();
+    return kVerboseLevel;
   }
 
   int detail::parse_verbose_level(const char* value) {
