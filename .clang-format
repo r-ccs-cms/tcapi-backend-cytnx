@@ -6,6 +6,9 @@
   AlwaysBreakTemplateDeclarations: 'No'
   BreakBeforeBraces: Attach
   ColumnLimit: '100'
+  # Google's IWYU pragmas, and clang-tidy's NOLINT directives, which clang-tidy
+  # reads only from the line they start on, so they are never wrapped.
+  CommentPragmas: '^ (IWYU pragma:|NOLINT)'
   ConstructorInitializerAllOnOneLineOrOnePerLine: 'true'
   IncludeBlocks: Regroup
   IndentPPDirectives: AfterHash

@@ -169,3 +169,16 @@ TEST_CASE("TCAPI linear_combine - accumulation on a GPU") {
 
   tcapi::destroy_context(ctx);
 }
+
+// host_values reads a tensor's storage without synchronizing the GPU, so it accepts only a tensor
+// on the CPU and throws for one on a GPU.
+TEST_CASE("TCAPI host_values - accepts a CPU tensor and rejects a GPU one") {
+  const cytnx::Tensor on_cpu = cytnx::arange(3).astype(cytnx::Type.Double);
+  const auto values = tcapi::detail::host_values<double>(on_cpu);
+  REQUIRE(values.size() == 3);
+  CHECK(values[2] == 2.0);
+
+  if (skip_without_gpu()) return;
+  const cytnx::Tensor on_gpu = on_cpu.to(cytnx::Device.cuda);
+  CHECK_THROWS_AS(tcapi::detail::host_values<double>(on_gpu), std::logic_error);
+}

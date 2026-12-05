@@ -43,22 +43,16 @@ namespace tcapi::detail {
 
     inline std::filesystem::path to_path(std::filesystem::path&& path) { return std::move(path); }
 
-    inline std::filesystem::path to_path(const std::string& path) {
-      return std::filesystem::path(path);
-    }
+    inline std::filesystem::path to_path(const std::string& path) { return {path}; }
 
-    inline std::filesystem::path to_path(std::string&& path) {
-      return std::filesystem::path(std::move(path));
-    }
+    inline std::filesystem::path to_path(std::string&& path) { return {std::move(path)}; }
 
-    inline std::filesystem::path to_path(const char* path) { return std::filesystem::path(path); }
+    inline std::filesystem::path to_path(const char* path) { return {path}; }
 
     // By value, so that for a std::string_view lvalue, const or not, this
     // overload ties with the forwarding one below and wins as the
     // non-template.
-    inline std::filesystem::path to_path(std::string_view path) {
-      return std::filesystem::path(path);
-    }
+    inline std::filesystem::path to_path(std::string_view path) { return {path}; }
 
     template <typename Storage> inline std::filesystem::path to_path(Storage&& storage) {
       if constexpr (std::is_convertible_v<Storage, std::string>) {
@@ -127,7 +121,7 @@ namespace tcapi::detail {
       }
       // Inserting in.rdbuf() would report nothing when `out` stops accepting bytes partway, since
       // it fails only when it inserts none; write sets badbit on any short write.
-      std::vector<char> buffer(std::size_t{1} << 16);
+      std::vector<char> buffer(std::size_t{1} << 16U);
       std::streamsize copied = 0;
       while (in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()))
              || in.gcount() > 0) {
@@ -153,8 +147,7 @@ namespace tcapi::detail {
         throw std::runtime_error("tcapi::load could not find file: " + path.string());
       }
 
-      auto loaded = cytnx::Tensor::Load(path.string());
-      a = std::move(loaded);
+      a = cytnx::Tensor::Load(path.string());
     }
 
     inline cytnx::Tensor load_from_path(const std::filesystem::path& path) {
@@ -270,8 +263,10 @@ namespace tcapi::detail {
   template <typename ElemT, typename Storage>
   struct storage_adapter<CytnxTensor<ElemT>, Storage,
                          std::enable_if_t<is_input_stream_v<Storage>>> {
-    template <typename StorageLike> static void load(context_handle_t<CytnxTensor<ElemT>>& ctx,
-                                                     StorageLike&& strg, CytnxTensor<ElemT>& a) {
+    template <typename StorageLike> static void load(
+        context_handle_t<CytnxTensor<ElemT>>& ctx,
+        // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): binds a temporary stream as well, and reads from strg without moving from it
+        StorageLike&& strg, CytnxTensor<ElemT>& a) {
       (void)ctx;
       auto tmp_path = make_temp_cytn_file();
       copy_stream_to_file(strg, tmp_path);
@@ -295,8 +290,9 @@ namespace tcapi::detail {
       return result;
     }
 
-    template <typename StorageLike> static void save(context_handle_t<CytnxTensor<ElemT>>&,
-                                                     const CytnxTensor<ElemT>&, StorageLike&) {
+    template <typename StorageLike> static void save(context_handle_t<CytnxTensor<ElemT>>& /*ctx*/,
+                                                     const CytnxTensor<ElemT>& /*a*/,
+                                                     StorageLike& /*strg*/) {
       static_assert(dependent_false_v<StorageLike>,
                     "tcapi::save does not support input stream storage types");
     }
@@ -306,14 +302,16 @@ namespace tcapi::detail {
   template <typename ElemT, typename Storage>
   struct storage_adapter<CytnxTensor<ElemT>, Storage,
                          std::enable_if_t<is_output_stream_v<Storage>>> {
-    template <typename StorageLike>
-    static void load(context_handle_t<CytnxTensor<ElemT>>&, StorageLike&&, CytnxTensor<ElemT>&) {
+    template <typename StorageLike> static void load(context_handle_t<CytnxTensor<ElemT>>& /*ctx*/,
+                                                     StorageLike&& /*strg*/,
+                                                     CytnxTensor<ElemT>& /*a*/) {
       static_assert(dependent_false_v<StorageLike>,
                     "tcapi::load does not support output stream storage types");
     }
 
     template <typename StorageLike>
-    static CytnxTensor<ElemT> load_out(context_handle_t<CytnxTensor<ElemT>>&, StorageLike&&) {
+    static CytnxTensor<ElemT> load_out(context_handle_t<CytnxTensor<ElemT>>& /*ctx*/,
+                                       StorageLike&& /*strg*/) {
       static_assert(dependent_false_v<StorageLike>,
                     "tcapi::load does not support output stream storage types");
     }

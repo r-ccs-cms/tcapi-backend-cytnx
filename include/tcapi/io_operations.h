@@ -16,7 +16,7 @@ namespace tcapi {
 
     template <typename TenT, typename Storage, typename Enable = void> struct storage_adapter {
       template <typename StorageLike>
-      static void load(context_handle_t<TenT>&, StorageLike&&, TenT&) {
+      static void load(context_handle_t<TenT>& /*ctx*/, StorageLike&& /*strg*/, TenT& /*a*/) {
         static_assert(dependent_false_v<TenT, StorageLike>,
                       "Unsupported storage type for tcapi::load");
       }
@@ -29,7 +29,7 @@ namespace tcapi {
       }
 
       template <typename StorageLike>
-      static void save(context_handle_t<TenT>&, const TenT&, StorageLike&) {
+      static void save(context_handle_t<TenT>& /*ctx*/, const TenT& /*a*/, StorageLike& /*strg*/) {
         static_assert(dependent_false_v<TenT, StorageLike>,
                       "Unsupported storage type for tcapi::save");
       }
@@ -69,6 +69,7 @@ namespace tcapi {
    * through unchanged.
    */
   template <typename TenT, typename Storage>
+  // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::save takes Storage&& by specification so that a temporary binds, and writes to strg without moving from it
   inline void save(context_handle_t<TenT>& ctx, const TenT& a, Storage&& strg) {
     detail::storage_adapter<TenT, std::decay_t<Storage>>::save(ctx, a, strg);
   }

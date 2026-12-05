@@ -1,6 +1,10 @@
 #include "tcapi/miscellaneous.h"
 
 #include <cytnx.hpp>
+#include <stdexcept>
+#include <string>
+
+#include "tcapi/context_handle.h"
 
 namespace tcapi {
 

@@ -49,9 +49,10 @@ namespace tcapi {
   // Template function implementations for assign_from_range
   // Generic implementation that works with any tensor type
 
-  template <typename TenT, typename RandomIt, typename Func>
-  TenT assign_from_range(context_handle_t<TenT>& ctx, const shape_t<TenT>& shape, RandomIt first,
-                         Func&& coors2idx) {
+  template <typename TenT, typename RandomIt, typename Func> TenT assign_from_range(
+      context_handle_t<TenT>& ctx, const shape_t<TenT>& shape, RandomIt first,
+      // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::assign_from_range takes Func&& by specification and calls coors2idx per element
+      Func&& coors2idx) {
     TenT a = allocate<TenT>(ctx, shape);
 
     // Generate all coordinate combinations and assign values.
@@ -121,10 +122,10 @@ namespace tcapi {
    *
    * @tparam TenT Tensor type
    * @param ctx Context handle for the tensor library
-   * @param N Size of the square matrix
+   * @param n Size of the square matrix
    * @return TenT Identity matrix
    */
-  template <typename TenT> TenT eye(context_handle_t<TenT>& ctx, const bond_dim_t<TenT> N);
+  template <typename TenT> TenT eye(context_handle_t<TenT>& ctx, bond_dim_t<TenT> n);
 
   /**
    * @brief Fill tensor with a constant value
@@ -136,7 +137,7 @@ namespace tcapi {
    * @return TenT Filled tensor
    */
   template <typename TenT>
-  TenT fill(context_handle_t<TenT>& ctx, const shape_t<TenT>& shape, const elem_t<TenT> v);
+  TenT fill(context_handle_t<TenT>& ctx, const shape_t<TenT>& shape, elem_t<TenT> v);
 
   /**
    * @brief Deep copy a tensor
