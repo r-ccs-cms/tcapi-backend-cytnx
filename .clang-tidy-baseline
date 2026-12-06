@@ -33,7 +33,7 @@ config	source/tensor_traits.cpp	-DTCAPICYTNX_USE_GESDD -std=gnu++20
 2	warning	include/tcapi/cytnx_typed_tensor_impl.h	cppcoreguidelines-pro-bounds-pointer-arithmetic	do not use pointer arithmetic	f(data[i]);
 1	warning	include/tcapi/cytnx_typed_tensor_impl.h	cppcoreguidelines-pro-bounds-pointer-arithmetic	do not use pointer arithmetic	if (!(m[i] <= eps_magnitude)) {
 2	warning	include/tcapi/cytnx_typed_tensor_impl.h	cppcoreguidelines-pro-bounds-pointer-arithmetic	do not use pointer arithmetic	result_data[i * dim + i] = data[i];
-1	warning	include/tcapi/cytnx_typed_tensor_impl.h	cppcoreguidelines-pro-bounds-pointer-arithmetic	do not use pointer arithmetic	result_data[i] = in_data[i * rows + i];
+2	warning	include/tcapi/cytnx_typed_tensor_impl.h	cppcoreguidelines-pro-bounds-pointer-arithmetic	do not use pointer arithmetic	result_data[i] = in_data[i * (cols + 1)];
 1	warning	include/tcapi/cytnx_typed_tensor_impl.h	cppcoreguidelines-pro-bounds-pointer-arithmetic	do not use pointer arithmetic	return s_host.template ptr_as<double>()[0];
 1	warning	include/tcapi/cytnx_typed_tensor_impl.h	cppcoreguidelines-pro-bounds-pointer-arithmetic	do not use pointer arithmetic	return static_cast<double>(s_host.template ptr_as<float>()[0]);
 1	warning	include/tcapi/cytnx_typed_tensor_impl.h	modernize-use-constraints	use C++20 requires constraints instead of enable_if	std::enable_if_t<std::is_floating_point_v<TargetTruncErr>, int> = 0>

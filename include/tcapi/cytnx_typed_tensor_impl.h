@@ -422,12 +422,16 @@ namespace tcapi {
           std::min(inout.backend.shape()[0], inout.backend.shape()[1]));
       auto result = cytnx::zeros({dim}, detail::elem_to_cytnx_type<elem_t<TenT>>(), ctx.get());
 
-      auto rows = inout.backend.shape()[0];
-      auto* in_data = inout.backend.storage().template data<elem_t<TenT>>();
+      // TCAPI V1 defines diag by logical elements. The storage of a permuted tensor, such as
+      // the result of transpose, need not be in logical order; the storage of contiguous()'s
+      // result is, row by row, so (i, i) of an {M, N} matrix sits at offset i * (N + 1).
+      const cytnx::Tensor in = inout.backend.contiguous();
+      const auto cols = in.shape()[1];
+      const auto* in_data = in.storage().template data<elem_t<TenT>>();
       auto* result_data = result.storage().template data<elem_t<TenT>>();
 
       for (cytnx::cytnx_uint64 i = 0; i < dim; ++i) {
-        result_data[i] = in_data[i * rows + i];
+        result_data[i] = in_data[i * (cols + 1)];
       }
 
       inout.backend = result;
