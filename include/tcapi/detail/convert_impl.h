@@ -76,7 +76,9 @@ namespace tcapi {
     auto shape = t1.backend.shape();
     info << "shape=[";
     for (size_t i = 0; i < shape.size(); ++i) {
-      if (i > 0) info << ",";
+      if (i > 0) {
+        info << ",";
+      }
       info << shape[i];
     }
     info << "], ElemT1=" << cytnx::Type_class::getname(detail::get_cytnx_type_id<ElemT1>())

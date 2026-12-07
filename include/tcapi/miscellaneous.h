@@ -31,6 +31,7 @@ namespace tcapi {
    * @param coors2idx Function to convert coordinates to linear index
    */
   template <typename TenT, typename RandomIt, typename Func>
+  // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::to_range takes Func&& by specification and calls coors2idx per element
   void to_range(context_handle_t<TenT>& ctx, const TenT& a, RandomIt first, Func&& coors2idx) {
     const auto ten_shape = shape(ctx, a);
     const auto total_size = size(ctx, a);
@@ -46,8 +47,7 @@ namespace tcapi {
       auto container_idx = std::invoke(coors2idx, coors);
 
       // Store element in container (elem_t is no longer a variant)
-      *(first + container_idx)
-          = static_cast<typename std::iterator_traits<RandomIt>::value_type>(elem);
+      *(first + container_idx) = static_cast<std::iterator_traits<RandomIt>::value_type>(elem);
 
       // Advance to next coordinate (row-major order)
       for (int dim = static_cast<int>(coors.size()) - 1; dim >= 0; --dim) {
@@ -84,7 +84,7 @@ namespace tcapi {
    * @return bool True if tensors are close within tolerance
    */
   template <typename TenT>
-  bool close(context_handle_t<TenT>& ctx, const TenT& a, const TenT& b, const real_t<TenT> epsilon);
+  bool close(context_handle_t<TenT>& ctx, const TenT& a, const TenT& b, real_t<TenT> epsilon);
 
   /**
    * @brief Convert tensor between different types. Casting complex elements to a real element

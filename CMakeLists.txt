@@ -299,7 +299,9 @@ set(sources
 # Note: for header-only libraries change all PUBLIC flags to INTERFACE and create an interface
 # target: add_library(${PROJECT_NAME} INTERFACE)
 add_library(${PROJECT_NAME} ${sources})
-set_target_properties(${PROJECT_NAME} PROPERTIES CXX_STANDARD 17)
+# TCAPI's headers use C++20, as Cytnx's do, so every target that links TCAPI compiles as C++20 or
+# later.
+target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_20)
 
 # ---- Compiler warnings ----
 

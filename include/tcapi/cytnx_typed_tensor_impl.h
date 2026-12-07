@@ -11,6 +11,7 @@
 #include <iostream>
 #include <iterator>
 #include <numeric>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -22,6 +23,7 @@
 #include "tcapi/construction_destruction.h"
 #include "tcapi/cytnx_tensor_traits.h"
 #include "tcapi/cytnx_typed_tensor.h"
+#include "tcapi/miscellaneous.h"
 #include "tcapi/read_only_getters.h"
 #include "tcapi/tensor_linear_algebra.h"
 #include "tcapi/tensor_manipulation.h"
@@ -126,21 +128,31 @@ namespace tcapi {
       cytnx::Tensor out = t.contiguous();
       return out.same_data(t) ? out.clone() : out;
     }
+
+    /// The elements of `t`'s storage, read as `T`, which must be the type of the elements it
+    /// holds. They are in storage order, which is `t`'s element order only when `t` is
+    /// contiguous. The host can read and write through the span on any device: Cytnx allocates GPU
+    /// storage as CUDA managed memory, and Storage::data calls cudaDeviceSynchronize first.
+    template <typename T> std::span<T> storage_values(cytnx::Tensor& t) {
+      return {t.storage().template data<T>(), t.storage().size()};
+    }
+
+    /// As above, read-only for a const `t`.
+    template <typename T> std::span<const T> storage_values(const cytnx::Tensor& t) {
+      return {t.storage().template data<T>(), t.storage().size()};
+    }
+
+    /// The elements of `t`, which must be on the CPU, read in storage order as `T`, which must be
+    /// the type of the elements it holds. Unlike storage_values, it does not synchronize the GPU,
+    /// so it suits a tensor already copied to the host. Throws std::logic_error when `t` is not on
+    /// the CPU.
+    template <typename T> std::span<const T> host_values(const cytnx::Tensor& t) {
+      if (t.device() != cytnx::Device.cpu) {
+        throw std::logic_error("tcapi: host_values needs a tensor on the CPU");
+      }
+      return {t.template ptr_as<T>(), t.storage().size()};
+    }
   }  // namespace detail
-
-  // Template function declarations (non-specialized)
-  // These are separate from the main TCAPI header declarations to avoid conflicts
-
-  // Read-only getter functions for TenT
-  template <typename TenT> elem_t<TenT> get_elem(context_handle_t<TenT>& ctx, const TenT& a,
-                                                 const elem_coors_t<TenT>& coors);
-
-  // Tensor manipulation functions for TenT
-  template <typename TenT, typename Func>
-  void for_each(context_handle_t<TenT>& ctx, TenT& inout, Func&& f);
-
-  template <typename TenT, typename Func>
-  void for_each(context_handle_t<TenT>& ctx, const TenT& in, Func&& f);
 
   // Template implementations
 
@@ -156,27 +168,21 @@ namespace tcapi {
 
   // for_each implementation for TenT (mutable version)
   template <typename TenT, typename Func>
+  // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::for_each takes Func&& by specification and calls f per element
   void for_each(context_handle_t<TenT>& ctx, TenT& inout, Func&& f) {
-    auto total_size = static_cast<cytnx::cytnx_uint64>(inout.backend.storage().size());
-
     // Direct access to underlying storage for performance
-    auto* data = inout.backend.storage().template data<elem_t<TenT>>();
-
-    for (cytnx::cytnx_uint64 i = 0; i < total_size; ++i) {
-      f(data[i]);
+    for (auto& elem : detail::storage_values<elem_t<TenT>>(inout.backend)) {
+      f(elem);
     }
   }
 
   // for_each implementation for TenT (const version)
   template <typename TenT, typename Func>
+  // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::for_each takes Func&& by specification and calls f per element
   void for_each(context_handle_t<TenT>& ctx, const TenT& in, Func&& f) {
-    auto total_size = static_cast<cytnx::cytnx_uint64>(in.backend.storage().size());
-
     // Direct access to underlying storage for performance
-    const auto* data = in.backend.storage().template data<elem_t<TenT>>();
-
-    for (cytnx::cytnx_uint64 i = 0; i < total_size; ++i) {
-      f(data[i]);
+    for (const auto& elem : detail::storage_values<elem_t<TenT>>(in.backend)) {
+      f(elem);
     }
   }
 
@@ -212,22 +218,23 @@ namespace tcapi {
     // Calculate total bytes using dtype element size
     auto dtype = a.backend.dtype();
     std::size_t elem_size = 0;
-    if (dtype == cytnx::Type.Float)
+    if (dtype == cytnx::Type.Float) {
       elem_size = sizeof(float);
-    else if (dtype == cytnx::Type.Double)
+    } else if (dtype == cytnx::Type.Double) {
       elem_size = sizeof(double);
-    else if (dtype == cytnx::Type.ComplexFloat)
+    } else if (dtype == cytnx::Type.ComplexFloat) {
       elem_size = sizeof(cytnx::cytnx_complex64);
-    else if (dtype == cytnx::Type.ComplexDouble)
+    } else if (dtype == cytnx::Type.ComplexDouble) {
       elem_size = sizeof(cytnx::cytnx_complex128);
-    else if (dtype == cytnx::Type.Int64)
+    } else if (dtype == cytnx::Type.Int64) {
       elem_size = sizeof(cytnx::cytnx_int64);
-    else if (dtype == cytnx::Type.Uint64)
+    } else if (dtype == cytnx::Type.Uint64) {
       elem_size = sizeof(cytnx::cytnx_uint64);
-    else if (dtype == cytnx::Type.Int32)
+    } else if (dtype == cytnx::Type.Int32) {
       elem_size = sizeof(cytnx::cytnx_int32);
-    else if (dtype == cytnx::Type.Uint32)
+    } else if (dtype == cytnx::Type.Uint32) {
       elem_size = sizeof(cytnx::cytnx_uint32);
+    }
     return a.backend.storage().size() * elem_size;
   }
 
@@ -408,8 +415,8 @@ namespace tcapi {
       auto dim = static_cast<cytnx::cytnx_uint64>(inout.backend.shape()[0]);
       auto result = cytnx::zeros({dim, dim}, detail::elem_to_cytnx_type<elem_t<TenT>>(), ctx.get());
 
-      auto* data = inout.backend.storage().template data<elem_t<TenT>>();
-      auto* result_data = result.storage().template data<elem_t<TenT>>();
+      const auto data = detail::storage_values<elem_t<TenT>>(inout.backend);
+      const auto result_data = detail::storage_values<elem_t<TenT>>(result);
 
       for (cytnx::cytnx_uint64 i = 0; i < dim; ++i) {
         result_data[i * dim + i] = data[i];
@@ -427,8 +434,8 @@ namespace tcapi {
       // result is, row by row, so (i, i) of an {M, N} matrix sits at offset i * (N + 1).
       const cytnx::Tensor in = inout.backend.contiguous();
       const auto cols = in.shape()[1];
-      const auto* in_data = in.storage().template data<elem_t<TenT>>();
-      auto* result_data = result.storage().template data<elem_t<TenT>>();
+      const auto in_data = detail::storage_values<elem_t<TenT>>(in);
+      const auto result_data = detail::storage_values<elem_t<TenT>>(result);
 
       for (cytnx::cytnx_uint64 i = 0; i < dim; ++i) {
         result_data[i] = in_data[i * (cols + 1)];
@@ -543,9 +550,9 @@ namespace tcapi {
         // Outer product case
         auto flatten = [](const cytnx::Tensor& tensor, bool row_vector) {
           cytnx::Tensor flat = tensor.clone();
-          cytnx::cytnx_uint64 total = std::accumulate(tensor.shape().begin(), tensor.shape().end(),
-                                                      static_cast<cytnx::cytnx_uint64>(1),
-                                                      std::multiplies<cytnx::cytnx_uint64>());
+          cytnx::cytnx_uint64 total
+              = std::accumulate(tensor.shape().begin(), tensor.shape().end(),
+                                static_cast<cytnx::cytnx_uint64>(1), std::multiplies<>());
           if (row_vector) {
             flat.reshape_({1, static_cast<cytnx::cytnx_int64>(total)});
           } else {
@@ -618,7 +625,9 @@ namespace tcapi {
                 oss << "contract: axis index out of range for " << which << " (rank=" << rank
                     << ", requested=" << axis << ")";
                 oss << " | axes list=";
-                for (auto v : axes_list) oss << v << ' ';
+                for (auto v : axes_list) {
+                  oss << v << ' ';
+                }
                 throw std::out_of_range(oss.str());
               }
               auto idx = static_cast<size_t>(axis);
@@ -641,11 +650,15 @@ namespace tcapi {
     auto collect_free_axes = [](size_t rank, const std::vector<cytnx::cytnx_uint64>& contracted) {
       // uint8_t flag vector instead of std::vector<bool> to avoid proxy reference semantics.
       std::vector<std::uint8_t> used(rank, 0);
-      for (auto idx : contracted) used[idx] = 1;
+      for (auto idx : contracted) {
+        used[idx] = 1;
+      }
       std::vector<cytnx::cytnx_uint64> free_axes;
       free_axes.reserve(rank - contracted.size());
       for (size_t i = 0; i < rank; ++i) {
-        if (!used[i]) free_axes.push_back(static_cast<cytnx::cytnx_uint64>(i));
+        if (!used[i]) {
+          free_axes.push_back(static_cast<cytnx::cytnx_uint64>(i));
+        }
       }
       return free_axes;
     };
@@ -985,8 +998,8 @@ namespace tcapi {
   // does not declare, would run with target_trunc_err truncated to an integer as chi_max
   // instead of failing to compile. Pass chi_max as bond_dim_t, or use the
   // (chi_max, s_min, chi_min, target_trunc_err) form below.
-  template <typename TenT, typename TargetTruncErr, typename SMin,
-            std::enable_if_t<std::is_floating_point_v<TargetTruncErr>, int> = 0>
+  template <typename TenT, typename TargetTruncErr, typename SMin>
+    requires std::is_floating_point_v<TargetTruncErr>
   void trunc_svd(  // not (target_trunc_err, s_min): pass chi_max as bond_dim_t
       context_handle_t<TenT>& ctx, const TenT& a, const order_t<TenT> num_of_bds_as_row, TenT& u,
       real_ten_t<TenT>& s_diag, TenT& v_dag, real_t<TenT>& trunc_err,
@@ -1074,10 +1087,9 @@ namespace tcapi {
 
     bond_dim_t<TenT> bond_dim = s_backend.shape()[0];
 
-    // Every read of a singular value below goes through a host copy. ptr_as
-    // hands back the raw storage pointer, which under a CUDA context is device
-    // memory these loops cannot dereference. to() returns the tensor itself
-    // when it is already on the host, so the CPU path pays nothing for this.
+    // Every read of a singular value below goes through a host copy, which host_values reads
+    // without synchronizing the GPU. to() returns the tensor itself when it is already on the
+    // host, so the CPU path pays nothing for this.
     auto s_host = s_backend.to(cytnx::Device.cpu);
 
     // The largest singular value, which the SVD returns first. Every square
@@ -1092,10 +1104,10 @@ namespace tcapi {
         return 0.0;
       }
       if (s_host.dtype() == cytnx::Type.Double) {
-        return s_host.template ptr_as<double>()[0];
+        return detail::host_values<double>(s_host).front();
       }
       if (s_host.dtype() == cytnx::Type.Float) {
-        return static_cast<double>(s_host.template ptr_as<float>()[0]);
+        return static_cast<double>(detail::host_values<float>(s_host).front());
       }
       return 0.0;
     }();
@@ -1113,7 +1125,7 @@ namespace tcapi {
               return s.dtype() == cytnx::Type.Double || s.dtype() == cytnx::Type.Float;
             }
             if (s.dtype() == cytnx::Type.Double) {
-              auto* s_data = s.template ptr_as<double>();
+              const auto s_data = detail::host_values<double>(s);
               for (bond_dim_t<TenT> i = begin; i < end; ++i) {
                 const double v = static_cast<double>(s_data[i]) / s_max;
                 out += v * v;
@@ -1121,7 +1133,7 @@ namespace tcapi {
               return true;
             }
             if (s.dtype() == cytnx::Type.Float) {
-              auto* s_data = s.template ptr_as<float>();
+              const auto s_data = detail::host_values<float>(s);
               for (bond_dim_t<TenT> i = begin; i < end; ++i) {
                 const double v = static_cast<double>(s_data[i]) / s_max;
                 out += v * v;
@@ -1185,7 +1197,7 @@ namespace tcapi {
     bond_dim_t<TenT> new_bond_dim = bond_dim;
 
     if (target_trunc_err > 0.0 && bond_dim > chi_min && all_s2 > 0.0 && have_s2) {
-      auto select_chi = [&](const auto* s_data) {
+      auto select_chi = [&](auto s_data) {
         // Walk chi downward, so tail_s2 is a running sum over exactly the
         // values dropping to that chi discards. epsilon is monotone in chi, so
         // the last chi that met the bound is the smallest one that does.
@@ -1212,9 +1224,9 @@ namespace tcapi {
         return chosen;
       };
       if (s_host.dtype() == cytnx::Type.Double) {
-        new_bond_dim = select_chi(s_host.template ptr_as<double>());
+        new_bond_dim = select_chi(detail::host_values<double>(s_host));
       } else if (s_host.dtype() == cytnx::Type.Float) {
-        new_bond_dim = select_chi(s_host.template ptr_as<float>());
+        new_bond_dim = select_chi(detail::host_values<float>(s_host));
       }
     }
 
@@ -1445,20 +1457,13 @@ namespace tcapi {
     // shapes match and max_i |a_i - b_i| <= epsilon, |.| the modulus for
     // complex elements. Testing every element against epsilon, rather than
     // taking a maximum first, also makes a NaN difference fail the comparison.
-    // The magnitudes are read through a host pointer, so they move to the CPU
-    // first, as svd's singular values do.
+    // The magnitudes are read on the host after a move to the CPU.
     cytnx::Tensor diff = a.backend - b.backend;
     cytnx::Tensor magnitude
         = cytnx::linalg::Abs(diff).astype(cytnx::Type.Double).to(cytnx::Device.cpu).contiguous();
     const double eps_magnitude = std::abs(static_cast<double>(epsilon));
-    const auto count = static_cast<cytnx::cytnx_uint64>(magnitude.storage().size());
-    const auto* m = magnitude.storage().template data<double>();
-    for (cytnx::cytnx_uint64 i = 0; i < count; ++i) {
-      if (!(m[i] <= eps_magnitude)) {
-        return false;
-      }
-    }
-    return true;
+    return std::ranges::all_of(detail::host_values<double>(magnitude),
+                               [eps_magnitude](double m) { return m <= eps_magnitude; });
   }
 
   // Tensor Manipulation functions - independent implementations needed
@@ -1642,7 +1647,7 @@ namespace tcapi {
   // Restored from git show b7ecb2a9^:source/tensor_manipulation.cpp
   template <typename TenT> TenT concatenate(context_handle_t<TenT>& ctx,
                                             const List<CRef<TenT>>& ins,
-                                            const bond_idx_t<TenT> axis) {
+                                            const bond_idx_t<TenT> concat_bdidx) {
     if (ins.empty()) {
       throw std::invalid_argument("Cannot concatenate empty list of tensors");
     }
@@ -1650,7 +1655,7 @@ namespace tcapi {
     const auto& first = ins[0].get().backend;
     auto first_shape = first.shape();
 
-    if (axis >= first_shape.size()) {
+    if (concat_bdidx >= first_shape.size()) {
       throw std::invalid_argument("axis exceeds tensor rank");
     }
 
@@ -1665,18 +1670,18 @@ namespace tcapi {
       }
 
       for (size_t j = 0; j < shape.size(); ++j) {
-        if (j != axis && shape[j] != first_shape[j]) {
+        if (j != concat_bdidx && shape[j] != first_shape[j]) {
           throw std::invalid_argument(
               "All tensors must have the same shape except along concat dimension");
         }
       }
 
-      total_concat_dim += shape[axis];
+      total_concat_dim += shape[concat_bdidx];
     }
 
     // Calculate output shape
     auto out_shape = first_shape;
-    out_shape[axis] = total_concat_dim;
+    out_shape[concat_bdidx] = total_concat_dim;
 
     // Create output tensor
     TenT out;
@@ -1691,7 +1696,7 @@ namespace tcapi {
       // Create coordinate vectors for slicing
       std::vector<cytnx::Accessor> accessors(out_shape.size());
       for (size_t i = 0; i < out_shape.size(); ++i) {
-        if (i == axis) {
+        if (i == concat_bdidx) {
           accessors[i] = cytnx::Accessor::range(offset, offset + tensor_shape[i]);
         } else {
           accessors[i] = cytnx::Accessor::all();
@@ -1700,7 +1705,7 @@ namespace tcapi {
 
       // Assign the tensor to the appropriate slice
       out.backend.set(accessors, tensor.backend);
-      offset += tensor_shape[axis];
+      offset += tensor_shape[concat_bdidx];
     }
     return out;
   }
@@ -1708,12 +1713,12 @@ namespace tcapi {
   // stack
   // Restored from git show b7ecb2a9^:source/tensor_manipulation.cpp
   template <typename TenT> TenT stack(context_handle_t<TenT>& ctx, const List<CRef<TenT>>& ins,
-                                      const bond_idx_t<TenT> axis) {
+                                      const bond_idx_t<TenT> stack_bdidx) {
     if (ins.empty()) {
       throw std::invalid_argument("Cannot stack empty list of tensors");
     }
 
-    // Implement stacking by creating a new dimension at axis
+    // Implement stacking by creating a new dimension at stack_bdidx
     // First verify all tensors have the same shape
     const auto& first = ins[0].get().backend;
     const auto& first_shape = first.shape();
@@ -1726,13 +1731,13 @@ namespace tcapi {
     // Create new shape with additional dimension for stacking
     std::vector<cytnx::cytnx_uint64> new_shape;
     for (size_t i = 0; i < first_shape.size(); ++i) {
-      if (i == static_cast<size_t>(axis)) {
+      if (i == static_cast<size_t>(stack_bdidx)) {
         new_shape.push_back(ins.size());  // Number of tensors to stack
       }
       new_shape.push_back(first_shape[i]);
     }
-    // Handle case where axis is at the end
-    if (static_cast<size_t>(axis) >= first_shape.size()) {
+    // Handle case where stack_bdidx is at the end
+    if (static_cast<size_t>(stack_bdidx) >= first_shape.size()) {
       new_shape.push_back(ins.size());
     }
 
@@ -1746,8 +1751,8 @@ namespace tcapi {
       std::vector<cytnx::Accessor> accessors;
 
       for (size_t i = 0; i < new_shape.size(); ++i) {
-        if (i == static_cast<size_t>(axis)) {
-          accessors.push_back(cytnx::Accessor(static_cast<cytnx::cytnx_int64>(tensor_idx)));
+        if (i == static_cast<size_t>(stack_bdidx)) {
+          accessors.emplace_back(static_cast<cytnx::cytnx_int64>(tensor_idx));
         } else {
           accessors.push_back(cytnx::Accessor::all());
         }
@@ -1855,7 +1860,9 @@ namespace tcapi {
                                          const std::string_view bd_labs_str_a, const TenT& b,
                                          const std::string_view bd_labs_str_b, TenT& c,
                                          const std::string_view bd_labs_str_c) {
-    List<bond_label_t<TenT>> bd_labs_a, bd_labs_b, bd_labs_c;
+    List<bond_label_t<TenT>> bd_labs_a;
+    List<bond_label_t<TenT>> bd_labs_b;
+    List<bond_label_t<TenT>> bd_labs_c;
     for (char ch : bd_labs_str_a) {
       bd_labs_a.push_back(static_cast<bond_label_t<TenT>>(ch));
     }
@@ -1882,23 +1889,17 @@ namespace tcapi {
       context_handle_t<CytnxTensor<cytnx::cytnx_complex64>>& ctx,
       const shape_t<CytnxTensor<cytnx::cytnx_complex64>>& shape);
 
-  // Forward declarations for fill specializations
-  template <> CytnxTensor<cytnx::cytnx_double> fill<CytnxTensor<cytnx::cytnx_double>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_double>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_double>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_double>> value);
-  template <> CytnxTensor<cytnx::cytnx_float> fill<CytnxTensor<cytnx::cytnx_float>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_float>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_float>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_float>> value);
-  template <> CytnxTensor<cytnx::cytnx_complex128> fill<CytnxTensor<cytnx::cytnx_complex128>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_complex128>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_complex128>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_complex128>> value);
-  template <> CytnxTensor<cytnx::cytnx_complex64> fill<CytnxTensor<cytnx::cytnx_complex64>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_complex64>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_complex64>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_complex64>> value);
+  // fill - allocate selects the dtype for the element type, so one definition serves every
+  // supported element type
+  template <typename TenT>
+  TenT fill(context_handle_t<TenT>& ctx, const shape_t<TenT>& shape, elem_t<TenT> v) {
+    TenT result = allocate<TenT>(ctx, shape);
+    // Written on the host rather than with cytnx::Tensor::fill, whose CUDA kernel indexes in 32
+    // bits and returns before it finishes: the host writes are complete when fill returns, for any
+    // size.
+    std::ranges::fill(detail::storage_values<elem_t<TenT>>(result.backend), v);
+    return result;
+  }
 
   // Explicit specializations for zeros for all supported element types
   template <> inline CytnxTensor<cytnx::cytnx_double> zeros<CytnxTensor<cytnx::cytnx_double>>(
@@ -1910,7 +1911,7 @@ namespace tcapi {
   template <> inline CytnxTensor<cytnx::cytnx_float> zeros<CytnxTensor<cytnx::cytnx_float>>(
       context_handle_t<CytnxTensor<cytnx::cytnx_float>>& ctx,
       const shape_t<CytnxTensor<cytnx::cytnx_float>>& shape) {
-    return fill<CytnxTensor<cytnx::cytnx_float>>(ctx, shape, 0.0f);
+    return fill<CytnxTensor<cytnx::cytnx_float>>(ctx, shape, 0.0F);
   }
 
   template <>
@@ -1923,61 +1924,7 @@ namespace tcapi {
   template <> inline CytnxTensor<cytnx::cytnx_complex64> zeros<CytnxTensor<cytnx::cytnx_complex64>>(
       context_handle_t<CytnxTensor<cytnx::cytnx_complex64>>& ctx,
       const shape_t<CytnxTensor<cytnx::cytnx_complex64>>& shape) {
-    return fill<CytnxTensor<cytnx::cytnx_complex64>>(ctx, shape, std::complex<float>(0.0f, 0.0f));
-  }
-
-  // Explicit specializations for fill for all supported element types
-  template <> inline CytnxTensor<cytnx::cytnx_double> fill<CytnxTensor<cytnx::cytnx_double>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_double>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_double>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_double>> value) {
-    auto result = allocate<CytnxTensor<cytnx::cytnx_double>>(ctx, shape);
-    auto total_size = static_cast<cytnx::cytnx_uint64>(result.backend.storage().size());
-    auto* data = result.backend.storage().template data<cytnx::cytnx_double>();
-    for (cytnx::cytnx_uint64 i = 0; i < total_size; ++i) {
-      data[i] = value;
-    }
-    return result;
-  }
-
-  template <> inline CytnxTensor<cytnx::cytnx_float> fill<CytnxTensor<cytnx::cytnx_float>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_float>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_float>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_float>> value) {
-    auto result = allocate<CytnxTensor<cytnx::cytnx_float>>(ctx, shape);
-    auto total_size = static_cast<cytnx::cytnx_uint64>(result.backend.storage().size());
-    auto* data = result.backend.storage().template data<cytnx::cytnx_float>();
-    for (cytnx::cytnx_uint64 i = 0; i < total_size; ++i) {
-      data[i] = value;
-    }
-    return result;
-  }
-
-  template <>
-  inline CytnxTensor<cytnx::cytnx_complex128> fill<CytnxTensor<cytnx::cytnx_complex128>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_complex128>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_complex128>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_complex128>> value) {
-    auto result = allocate<CytnxTensor<cytnx::cytnx_complex128>>(ctx, shape);
-    auto total_size = static_cast<cytnx::cytnx_uint64>(result.backend.storage().size());
-    auto* data = result.backend.storage().template data<cytnx::cytnx_complex128>();
-    for (cytnx::cytnx_uint64 i = 0; i < total_size; ++i) {
-      data[i] = value;
-    }
-    return result;
-  }
-
-  template <> inline CytnxTensor<cytnx::cytnx_complex64> fill<CytnxTensor<cytnx::cytnx_complex64>>(
-      context_handle_t<CytnxTensor<cytnx::cytnx_complex64>>& ctx,
-      const shape_t<CytnxTensor<cytnx::cytnx_complex64>>& shape,
-      elem_t<CytnxTensor<cytnx::cytnx_complex64>> value) {
-    auto result = allocate<CytnxTensor<cytnx::cytnx_complex64>>(ctx, shape);
-    auto total_size = static_cast<cytnx::cytnx_uint64>(result.backend.storage().size());
-    auto* data = result.backend.storage().template data<cytnx::cytnx_complex64>();
-    for (cytnx::cytnx_uint64 i = 0; i < total_size; ++i) {
-      data[i] = value;
-    }
-    return result;
+    return fill<CytnxTensor<cytnx::cytnx_complex64>>(ctx, shape, std::complex<float>(0.0F, 0.0F));
   }
 
   // Explicit specializations for allocate - implementations
@@ -2042,34 +1989,34 @@ namespace tcapi {
   // Explicit specializations for eye for all supported element types
   template <> inline CytnxTensor<cytnx::cytnx_double> eye<CytnxTensor<cytnx::cytnx_double>>(
       context_handle_t<CytnxTensor<cytnx::cytnx_double>>& ctx,
-      const bond_dim_t<CytnxTensor<cytnx::cytnx_double>> N) {
+      const bond_dim_t<CytnxTensor<cytnx::cytnx_double>> n) {
     CytnxTensor<cytnx::cytnx_double> result;
-    result.backend = cytnx::eye(N, detail::elem_to_cytnx_type<cytnx::cytnx_double>(), ctx.get());
+    result.backend = cytnx::eye(n, detail::elem_to_cytnx_type<cytnx::cytnx_double>(), ctx.get());
     return result;
   }
 
   template <> inline CytnxTensor<cytnx::cytnx_float> eye<CytnxTensor<cytnx::cytnx_float>>(
       context_handle_t<CytnxTensor<cytnx::cytnx_float>>& ctx,
-      const bond_dim_t<CytnxTensor<cytnx::cytnx_float>> N) {
+      const bond_dim_t<CytnxTensor<cytnx::cytnx_float>> n) {
     CytnxTensor<cytnx::cytnx_float> result;
-    result.backend = cytnx::eye(N, detail::elem_to_cytnx_type<cytnx::cytnx_float>(), ctx.get());
+    result.backend = cytnx::eye(n, detail::elem_to_cytnx_type<cytnx::cytnx_float>(), ctx.get());
     return result;
   }
 
   template <> inline CytnxTensor<cytnx::cytnx_complex128> eye<CytnxTensor<cytnx::cytnx_complex128>>(
       context_handle_t<CytnxTensor<cytnx::cytnx_complex128>>& ctx,
-      const bond_dim_t<CytnxTensor<cytnx::cytnx_complex128>> N) {
+      const bond_dim_t<CytnxTensor<cytnx::cytnx_complex128>> n) {
     CytnxTensor<cytnx::cytnx_complex128> result;
     result.backend
-        = cytnx::eye(N, detail::elem_to_cytnx_type<cytnx::cytnx_complex128>(), ctx.get());
+        = cytnx::eye(n, detail::elem_to_cytnx_type<cytnx::cytnx_complex128>(), ctx.get());
     return result;
   }
 
   template <> inline CytnxTensor<cytnx::cytnx_complex64> eye<CytnxTensor<cytnx::cytnx_complex64>>(
       context_handle_t<CytnxTensor<cytnx::cytnx_complex64>>& ctx,
-      const bond_dim_t<CytnxTensor<cytnx::cytnx_complex64>> N) {
+      const bond_dim_t<CytnxTensor<cytnx::cytnx_complex64>> n) {
     CytnxTensor<cytnx::cytnx_complex64> result;
-    result.backend = cytnx::eye(N, detail::elem_to_cytnx_type<cytnx::cytnx_complex64>(), ctx.get());
+    result.backend = cytnx::eye(n, detail::elem_to_cytnx_type<cytnx::cytnx_complex64>(), ctx.get());
     return result;
   }
 
@@ -2194,8 +2141,8 @@ namespace tcapi {
       // Anti-Hermitian: H = -H^dagger, so iH is Hermitian
       // exp(H) = exp(-i * iH) = ExpH(iH, -i)
       if (is_float) {
-        cytnx::Tensor iH = reshaped * cytnx::cytnx_complex64(0.0f, 1.0f);
-        result = cytnx::linalg::ExpH(iH, cytnx::cytnx_complex64(0.0f, -1.0f));
+        cytnx::Tensor iH = reshaped * cytnx::cytnx_complex64(0.0F, 1.0F);
+        result = cytnx::linalg::ExpH(iH, cytnx::cytnx_complex64(0.0F, -1.0F));
       } else {
         cytnx::Tensor iH = reshaped * cytnx::cytnx_complex128(0.0, 1.0);
         result = cytnx::linalg::ExpH(iH, cytnx::cytnx_complex128(0.0, -1.0));
@@ -2213,7 +2160,7 @@ namespace tcapi {
       result = result.real();
     }
     if (result.dtype() != original_dtype) {
-      result = result.astype(original_dtype);
+      result = result.astype(static_cast<int>(original_dtype));
     }
 
     // Reshape back to original shape
@@ -2263,8 +2210,8 @@ namespace tcapi {
       // Anti-Hermitian: H = -H^dagger, so iH is Hermitian
       // exp(H) = exp(-i * iH) = ExpH(iH, -i)
       if (is_float) {
-        cytnx::Tensor iH = reshaped * cytnx::cytnx_complex64(0.0f, 1.0f);
-        result = cytnx::linalg::ExpH(iH, cytnx::cytnx_complex64(0.0f, -1.0f));
+        cytnx::Tensor iH = reshaped * cytnx::cytnx_complex64(0.0F, 1.0F);
+        result = cytnx::linalg::ExpH(iH, cytnx::cytnx_complex64(0.0F, -1.0F));
       } else {
         cytnx::Tensor iH = reshaped * cytnx::cytnx_complex128(0.0, 1.0);
         result = cytnx::linalg::ExpH(iH, cytnx::cytnx_complex128(0.0, -1.0));
@@ -2282,7 +2229,7 @@ namespace tcapi {
       result = result.real();
     }
     if (result.dtype() != original_dtype) {
-      result = result.astype(original_dtype);
+      result = result.astype(static_cast<int>(original_dtype));
     }
 
     // Reshape back to original shape
