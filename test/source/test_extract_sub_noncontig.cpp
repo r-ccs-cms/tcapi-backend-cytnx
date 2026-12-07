@@ -7,6 +7,7 @@
 
 #include <cytnx.hpp>
 
+#include "matrix_fill.h"
 #include "tcapi/tcapi.h"
 
 namespace {
@@ -26,13 +27,7 @@ TEST_CASE("extract_sub on transposed (non-contiguous) tensor") {
 
   // Build a 4x5 source tensor with unique per-coordinate values, then
   // transpose so the Cytnx-side _mapper is no longer the identity.
-  Tensor M = tcapi::zeros<Tensor>(ctx, {4, 5});
-  for (std::size_t i = 0; i < 4; ++i) {
-    for (std::size_t j = 0; j < 5; ++j) {
-      tcapi::set_elem(ctx, M, ElemCoors{static_cast<ElemCoor>(i), static_cast<ElemCoor>(j)},
-                      expected_M(i, j));
-    }
-  }
+  Tensor M = matrix_from<Tensor>(ctx, 4, 5, expected_M);
   tcapi::transpose(ctx, M, {1, 0});
 
   // After transpose, logical M_t[a, b] == M_original[b, a]. Slice the
@@ -61,22 +56,11 @@ TEST_CASE("replace_sub on transposed (non-contiguous) tensor") {
 
   // Same construction; this time replace a 2x2 block of the transposed
   // tensor and verify both replaced and untouched positions.
-  Tensor M = tcapi::zeros<Tensor>(ctx, {4, 5});
-  for (std::size_t i = 0; i < 4; ++i) {
-    for (std::size_t j = 0; j < 5; ++j) {
-      tcapi::set_elem(ctx, M, ElemCoors{static_cast<ElemCoor>(i), static_cast<ElemCoor>(j)},
-                      expected_M(i, j));
-    }
-  }
+  Tensor M = matrix_from<Tensor>(ctx, 4, 5, expected_M);
   tcapi::transpose(ctx, M, {1, 0});
 
-  Tensor sub = tcapi::zeros<Tensor>(ctx, {2, 2});
-  for (std::size_t r = 0; r < 2; ++r) {
-    for (std::size_t c = 0; c < 2; ++c) {
-      tcapi::set_elem(ctx, sub, ElemCoors{static_cast<ElemCoor>(r), static_cast<ElemCoor>(c)},
-                      static_cast<Elem>(1000 + r * 10 + c));
-    }
-  }
+  Tensor sub = matrix_from<Tensor>(
+      ctx, 2, 2, [](std::size_t r, std::size_t c) { return static_cast<Elem>(1000 + r * 10 + c); });
 
   ElemCoors begin_pt = {1, 1};
   tcapi::replace_sub(ctx, M, sub, begin_pt);
