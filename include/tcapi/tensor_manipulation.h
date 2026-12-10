@@ -219,8 +219,8 @@ namespace tcapi {
    * Calls f once for every element, in the order the elements sit in the backend's storage;
    * TCAPI V1 leaves the traversal order implementation-defined. Storage order is row-major for a
    * contiguous tensor, but can differ from it for a tensor whose bonds were reordered without
-   * moving its elements, as transpose and contract can leave it. A callable that needs each
-   * element's coordinates should use for_each_with_coors.
+   * moving its elements, as transpose and contract, among others, can leave it. A callable that
+   * needs each element's coordinates should use for_each_with_coors.
    *
    * @tparam TenT Tensor type
    * @tparam Func Function type

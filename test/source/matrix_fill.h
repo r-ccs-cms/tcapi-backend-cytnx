@@ -1,7 +1,7 @@
 #pragma once
 
-// Builds second-order tensors for the backend tests: element by element, or as
-// the transpose of such a tensor.
+// Builds second-order tensors for the backend tests element by element, and
+// transposes contiguous ones without moving their elements.
 
 #include <doctest/doctest.h>
 #include <tcapi/tcapi.h>
