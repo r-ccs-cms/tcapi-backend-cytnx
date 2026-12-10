@@ -130,9 +130,10 @@ namespace tcapi {
     }
 
     /// The elements of `t`'s storage, read as `T`, which must be the type of the elements it
-    /// holds. They are in storage order, which is `t`'s element order only when `t` is
-    /// contiguous. The host can read and write through the span on any device: Cytnx allocates GPU
-    /// storage as CUDA managed memory, and Storage::data calls cudaDeviceSynchronize first.
+    /// holds. They are in storage order, which is `t`'s element order when `t` is
+    /// contiguous and can differ from it otherwise. The host can read and write through the span on
+    /// any device: Cytnx allocates GPU storage as CUDA managed memory, and Storage::data calls
+    /// cudaDeviceSynchronize first.
     template <typename T> std::span<T> storage_values(cytnx::Tensor& t) {
       return {t.storage().template data<T>(), t.storage().size()};
     }
@@ -170,7 +171,8 @@ namespace tcapi {
   template <typename TenT, typename Func>
   // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::for_each takes Func&& by specification and calls f per element
   void for_each(context_handle_t<TenT>& ctx, TenT& inout, Func&& f) {
-    // Direct access to underlying storage for performance
+    // Storage order, as the declaration documents: f writes into the backend's storage in
+    // place, which a row-major copy of a permuted tensor would not reach.
     for (auto& elem : detail::storage_values<elem_t<TenT>>(inout.backend)) {
       f(elem);
     }
@@ -180,7 +182,8 @@ namespace tcapi {
   template <typename TenT, typename Func>
   // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::for_each takes Func&& by specification and calls f per element
   void for_each(context_handle_t<TenT>& ctx, const TenT& in, Func&& f) {
-    // Direct access to underlying storage for performance
+    // Storage order, as the declaration documents: reading the storage in place spares a
+    // permuted tensor a copy into row-major order.
     for (const auto& elem : detail::storage_values<elem_t<TenT>>(in.backend)) {
       f(elem);
     }

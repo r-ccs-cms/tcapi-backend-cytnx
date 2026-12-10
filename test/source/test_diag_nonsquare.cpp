@@ -64,10 +64,7 @@ namespace {
     if (!in.transposed) {
       return make_input(ctx, in.rows, in.cols, in.diagonal);
     }
-    Tensor m = make_input(ctx, in.cols, in.rows, in.diagonal);
-    tcapi::transpose(ctx, m, {1, 0});
-    REQUIRE_FALSE(m.backend.is_contiguous());
-    return m;
+    return lazily_transposed(ctx, make_input(ctx, in.cols, in.rows, in.diagonal));
   }
 
   void check_diagonal(tcapi::context_handle_t<Tensor>& ctx, const Tensor& v,
