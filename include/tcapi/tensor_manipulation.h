@@ -234,8 +234,7 @@ namespace tcapi {
   /**
    * @brief Apply function to each element (const version)
    *
-   * Visits the elements in the same order as the modifying version: storage order, which is
-   * row-major only for a contiguous tensor.
+   * Visits the elements in the same order as the modifying version.
    *
    * @tparam TenT Tensor type
    * @tparam Func Function type

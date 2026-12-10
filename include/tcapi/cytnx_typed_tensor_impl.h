@@ -181,8 +181,8 @@ namespace tcapi {
   template <typename TenT, typename Func>
   // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::for_each takes Func&& by specification and calls f per element
   void for_each(context_handle_t<TenT>& ctx, const TenT& in, Func&& f) {
-    // Storage order, as the declaration documents, without copying a permuted tensor into
-    // row-major order first.
+    // Storage order, as the declaration documents: reading the storage in place spares a
+    // permuted tensor a copy into row-major order.
     for (const auto& elem : detail::storage_values<elem_t<TenT>>(in.backend)) {
       f(elem);
     }
