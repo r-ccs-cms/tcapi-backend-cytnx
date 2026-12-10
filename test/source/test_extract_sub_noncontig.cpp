@@ -27,8 +27,7 @@ TEST_CASE("extract_sub on transposed (non-contiguous) tensor") {
 
   // Build a 4x5 source tensor with unique per-coordinate values, then
   // transpose so the Cytnx-side _mapper is no longer the identity.
-  Tensor M = matrix_from<Tensor>(ctx, 4, 5, expected_M);
-  tcapi::transpose(ctx, M, {1, 0});
+  Tensor M = lazily_transposed(ctx, matrix_from<Tensor>(ctx, 4, 5, expected_M));
 
   // After transpose, logical M_t[a, b] == M_original[b, a]. Slice the
   // [1, 4) x [0, 3) sub-block of the transposed tensor.
@@ -56,8 +55,7 @@ TEST_CASE("replace_sub on transposed (non-contiguous) tensor") {
 
   // Same construction; this time replace a 2x2 block of the transposed
   // tensor and verify both replaced and untouched positions.
-  Tensor M = matrix_from<Tensor>(ctx, 4, 5, expected_M);
-  tcapi::transpose(ctx, M, {1, 0});
+  Tensor M = lazily_transposed(ctx, matrix_from<Tensor>(ctx, 4, 5, expected_M));
 
   Tensor sub = matrix_from<Tensor>(
       ctx, 2, 2, [](std::size_t r, std::size_t c) { return static_cast<Elem>(1000 + r * 10 + c); });

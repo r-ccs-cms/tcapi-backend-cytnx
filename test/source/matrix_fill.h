@@ -1,7 +1,9 @@
 #pragma once
 
-// Builds second-order tensors element by element for the backend tests.
+// Builds second-order tensors for the backend tests: element by element, or as
+// the transpose of such a tensor.
 
+#include <doctest/doctest.h>
 #include <tcapi/tcapi.h>
 
 #include <cstddef>
@@ -19,5 +21,16 @@ template <typename TenT, typename ValueAt> TenT matrix_from(tcapi::context_handl
                       static_cast<tcapi::elem_t<TenT>>(value_at(i, j)));
     }
   }
+  return m;
+}
+
+// Takes a second-order `m` that is contiguous and returns it transposed with
+// order {1, 0}. tcapi::transpose reorders the bonds without moving the
+// elements, so the result is not contiguous: its storage keeps the order of
+// `m`'s.
+template <typename TenT> TenT lazily_transposed(tcapi::context_handle_t<TenT>& ctx, TenT m) {
+  REQUIRE(m.backend.is_contiguous());
+  tcapi::transpose(ctx, m, {1, 0});
+  REQUIRE_FALSE(m.backend.is_contiguous());
   return m;
 }

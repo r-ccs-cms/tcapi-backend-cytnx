@@ -7,7 +7,10 @@
 #include <functional>
 #include <initializer_list>
 #include <stdexcept>
+#include <utility>
 #include <vector>
+
+#include "matrix_fill.h"
 
 namespace {
 
@@ -192,8 +195,7 @@ TEST_CASE_TEMPLATE("TCAPI linear_combine - accumulation into an owned buffer", T
     auto t = tcapi::zeros<Ten>(ctx, {3, 2});
     each_coor(
         [&](Coor i, Coor j) { tcapi::set_elem(ctx, t, Coors{j, i}, ramp_value(base, i, j)); });
-    tcapi::transpose(ctx, t, {1, 0});
-    return t;
+    return lazily_transposed(ctx, std::move(t));
   };
   // Every element of the {2, 3} tensor `t` equals expected(i, j).
   const auto check_elems = [&](const Ten& t, auto expected) {
@@ -248,7 +250,6 @@ TEST_CASE_TEMPLATE("TCAPI linear_combine - accumulation into an owned buffer", T
   SUBCASE("A transposed first input") {
     auto p = transposed_ramp(1.0);
     auto b = ramp(10.0);
-    REQUIRE_FALSE(p.backend.is_contiguous());
     const auto pv = ramp_at(1.0);
     const auto bv = ramp_at(10.0);
 
@@ -273,7 +274,6 @@ TEST_CASE_TEMPLATE("TCAPI linear_combine - accumulation into an owned buffer", T
   SUBCASE("A transposed later input") {
     auto a = ramp(1.0);
     auto q = transposed_ramp(10.0);
-    REQUIRE_FALSE(q.backend.is_contiguous());
     const auto av = ramp_at(1.0);
     const auto qv = ramp_at(10.0);
 
@@ -300,8 +300,7 @@ TEST_CASE_TEMPLATE("TCAPI linear_combine - accumulation into an owned buffer", T
     auto z = tcapi::zeros<Ten>(ctx, {0, 3});
     check_zero_size(z, {0, 3});
     // Cytnx's contiguous() keeps the storage of a zero-size non-contiguous tensor.
-    tcapi::transpose(ctx, z, {1, 0});
-    REQUIRE_FALSE(z.backend.is_contiguous());
+    z = lazily_transposed(ctx, std::move(z));
     check_zero_size(z, {3, 0});
   }
 
