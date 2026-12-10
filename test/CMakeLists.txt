@@ -44,6 +44,7 @@ set(sources
     source/test_cytnx_typed_tensor.cpp
     source/test_diag_nonsquare.cpp
     source/test_extract_sub_noncontig.cpp
+    source/test_for_each_order.cpp
     source/test_io_operations.cpp
     source/test_linear_algebra.cpp
     source/test_tensor_operations.cpp
