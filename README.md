@@ -213,7 +213,3 @@ If you use this backend in your work, please cite the TCAPI paper ([doi:10.1103/
   archivePrefix = {arXiv}
 }
 ```
-
-## License
-
-[Apache-2.0 License](LICENSE)
