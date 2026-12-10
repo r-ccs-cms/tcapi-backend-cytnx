@@ -1,6 +1,6 @@
 # TCAPI (Tensor Computing Application Programming Interface) - Cytnx Backend
 
-[TCAPI (Tensor Computing Application Programming Interface)](https://arxiv.org/abs/2512.23917) is a universal C++ interface for tensor computing libraries. This repository provides the Cytnx backend implementation, allowing TCAPI APIs to work with the [Cytnx](https://github.com/Cytnx-dev/Cytnx) tensor library.
+[TCAPI (Tensor Computing Application Programming Interface)](https://doi.org/10.1103/dmx5-95ny) ([arXiv:2512.23917](https://arxiv.org/abs/2512.23917)) is a universal C++ interface for tensor computing libraries. This repository provides the Cytnx backend implementation, allowing TCAPI APIs to work with the [Cytnx](https://github.com/Cytnx-dev/Cytnx) tensor library.
 
 ## C++ Standard Requirements
 
@@ -192,7 +192,28 @@ cmake --build build/doc --target GenerateDocs
 open build/doc/doxygen/html/index.html
 ```
 
+## Citation
+
+If you use this backend in your work, please cite the TCAPI paper ([doi:10.1103/dmx5-95ny](https://doi.org/10.1103/dmx5-95ny); preprint [arXiv:2512.23917](https://arxiv.org/abs/2512.23917)).
+
+```bibtex
+@article{dmx5-95ny,
+  title = {Tensor computing application programming interface: An application-oriented, lightweight API for portable high-performance tensor network computations},
+  author = {Sun, Rong-Yang and Shirakawa, Tomonori and Kohshiro, Hidehiko and Sheng, D. N. and Yunoki, Seiji},
+  journal = {APS Open Sci.},
+  volume = {1},
+  pages = {000214},
+  numpages = {81},
+  year = {2026},
+  month = {Nov},
+  publisher = {American Physical Society},
+  doi = {10.1103/dmx5-95ny},
+  url = {https://link.aps.org/doi/10.1103/dmx5-95ny},
+  eprint = {2512.23917},
+  archivePrefix = {arXiv}
+}
+```
+
 ## License
 
 [Apache-2.0 License](LICENSE)
-
