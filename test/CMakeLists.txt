@@ -64,6 +64,24 @@ tcapi_enable_warnings(${PROJECT_NAME})
 enable_testing()
 add_test(NAME ${PROJECT_NAME} COMMAND ${PROJECT_NAME})
 
+# Process-isolated tests for tcapi::trace verbose logging across TCAPI_VERBOSE values.
+add_executable(test_trace_verbose source/test_trace_verbose.cpp)
+target_link_libraries(test_trace_verbose PRIVATE TCAPI::TCAPI)
+tcapi_enable_warnings(test_trace_verbose)
+
+set(trace_verbose_tests)
+foreach(entry IN ITEMS "unset|unset:" "zero|set:0" "one|set:1")
+  string(REPLACE "|" ";" entry_parts "${entry}")
+  list(GET entry_parts 0 mode)
+  list(GET entry_parts 1 env_mod)
+  set(test_name "trace_verbose_${mode}")
+  add_test(NAME ${test_name} COMMAND test_trace_verbose ${mode})
+  set_tests_properties(${test_name} PROPERTIES
+    ENVIRONMENT_MODIFICATION "TCAPI_VERBOSE=${env_mod}"
+  )
+  list(APPEND trace_verbose_tests ${test_name})
+endforeach()
+
 # Run the examples that read decomposition outputs, so a change to an output's
 # shape fails ctest instead of only the example binary. They exist when the
 # parent project is configured with BUILD_EXAMPLES (on by default).
@@ -80,6 +98,13 @@ endforeach()
 # Apply ASAN ODR configuration to test targets
 if(COMMAND configure_asan_odr_detection)
     configure_asan_odr_detection(${PROJECT_NAME})
+endif()
+
+get_test_property(${PROJECT_NAME} ENVIRONMENT tcapi_tests_env)
+if(tcapi_tests_env)
+  set_tests_properties(${trace_verbose_tests} PROPERTIES
+    ENVIRONMENT "${tcapi_tests_env}"
+  )
 endif()
 
 # ODR-related test targets removed as they are no longer needed
