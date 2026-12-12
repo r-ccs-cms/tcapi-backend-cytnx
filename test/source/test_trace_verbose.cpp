@@ -15,21 +15,13 @@
 #  include <stdlib.h>
 #endif
 
+#include <tcapict/fixture.h>
+
 #include "cerr_capture.h"
 
 namespace {
 
   using Tensor = tcapi::CytnxTensor<cytnx::cytnx_double>;
-
-  struct ScopedContext {
-    tcapi::context_handle_t<Tensor> handle{};
-    ScopedContext() { tcapi::create_context(handle); }
-    ScopedContext(const ScopedContext&) = delete;
-    ScopedContext& operator=(const ScopedContext&) = delete;
-    ScopedContext(ScopedContext&&) = delete;
-    ScopedContext& operator=(ScopedContext&&) = delete;
-    ~ScopedContext() { tcapi::destroy_context(handle); }
-  };
 
   int fail(std::string_view message) {
     std::cerr << "test_trace_verbose: " << message << '\n';
@@ -95,17 +87,17 @@ int main(int argc, char* argv[]) {
     }
   }
 
-  ScopedContext ctx;
+  tcapict::tcapi_test_fixture<Tensor> fixture;
 
   // Call trace before get_verbose_level() so trace itself triggers the initial
   // read-once cache initialization via tcapi::debug::is_verbose(1).
-  const std::string inplace_out = capture_inplace_trace(ctx.handle);
+  const std::string inplace_out = capture_inplace_trace(fixture.ctx);
   if (inplace_out != expected_output) {
     return fail("in-place trace stderr mismatch: expected '" + std::string(expected_output)
                 + "', got '" + inplace_out + "'");
   }
 
-  const std::string outofplace_out = capture_outofplace_trace(ctx.handle);
+  const std::string outofplace_out = capture_outofplace_trace(fixture.ctx);
   if (outofplace_out != expected_output) {
     return fail("out-of-place trace stderr mismatch: expected '" + std::string(expected_output)
                 + "', got '" + outofplace_out + "'");
@@ -131,7 +123,7 @@ int main(int argc, char* argv[]) {
                 + " after setenv, got " + std::to_string(level_after_setenv));
   }
 
-  const std::string post_setenv_out = capture_inplace_trace(ctx.handle);
+  const std::string post_setenv_out = capture_inplace_trace(fixture.ctx);
   if (post_setenv_out != expected_output) {
     return fail("expected cached trace stderr after setenv: expected '"
                 + std::string(expected_output) + "', got '" + post_setenv_out + "'");

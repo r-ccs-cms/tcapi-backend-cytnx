@@ -67,6 +67,7 @@ add_test(NAME ${PROJECT_NAME} COMMAND ${PROJECT_NAME})
 # Process-isolated tests for tcapi::trace verbose logging across TCAPI_VERBOSE values.
 add_executable(test_trace_verbose source/test_trace_verbose.cpp)
 target_link_libraries(test_trace_verbose PRIVATE TCAPI::TCAPI)
+target_include_directories(test_trace_verbose PRIVATE ${CMAKE_CURRENT_LIST_DIR}/../external/tcapict/include)
 tcapi_enable_warnings(test_trace_verbose)
 
 set(trace_verbose_tests)
