@@ -71,7 +71,7 @@ target_include_directories(test_trace_verbose PRIVATE ${CMAKE_CURRENT_LIST_DIR}/
 tcapi_enable_warnings(test_trace_verbose)
 
 set(trace_verbose_tests)
-foreach(entry IN ITEMS "unset|unset:" "zero|set:0" "one|set:1")
+foreach(entry IN ITEMS "unset|unset:" "zero|set:0" "text|set:abc" "one|set:1" "two|set:2")
   string(REPLACE "|" ";" entry_parts "${entry}")
   list(GET entry_parts 0 mode)
   list(GET entry_parts 1 env_mod)
