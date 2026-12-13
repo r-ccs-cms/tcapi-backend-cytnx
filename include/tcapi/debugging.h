@@ -20,14 +20,20 @@ namespace tcapi::detail {
 namespace tcapi::debug {
 
   /**
-   * @brief Get the current TCAPI_VERBOSE level from environment variable
+   * @brief Get the cached TCAPI_VERBOSE level read from the environment
+   *
+   * Reads TCAPI_VERBOSE once on the first call that reaches this function
+   * (including via is_verbose()) and caches the parsed level for the lifetime
+   * of the process; later in-process environment changes are not observed.
    *
    * @return int Verbose level: 0 = no output, 1 = function calls, 2 = timing info
    */
   int get_verbose_level();
 
   /**
-   * @brief Check if verbose output is enabled
+   * @brief Check if verbose output is enabled at or above `level`
+   *
+   * Uses the cached level from get_verbose_level().
    *
    * @param level Minimum level required for output
    * @return bool True if verbose output should be shown

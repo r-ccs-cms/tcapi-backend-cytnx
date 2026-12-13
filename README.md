@@ -183,6 +183,10 @@ A plain `std::move` also compiles, but the moved-from tensor keeps sharing stora
 
 `tcapi::save` of a default-constructed tensor throws `std::runtime_error` before anything is written, so an existing file at the path is left as it was.
 
+### Verbose Output
+
+`TCAPI_VERBOSE` controls backend diagnostic output as an integer level clamped to `0`–`2`: `0` (default when unset, empty, negative, or without a leading base-10 integer) disables verbose output, `1` enables function-level output (including `tcapi::trace` pairs on `std::cerr` and function-entry lines on `std::cout`), and `2` also enables scope timing lines on `std::cout`. The environment variable is read once on the first call that reaches `tcapi::debug::get_verbose_level()` and cached for the lifetime of the process.
+
 ## Documentation
 
 ```bash

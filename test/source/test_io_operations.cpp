@@ -10,7 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
-#include <iostream>
+#include <ios>
 #include <iterator>
 #include <random>
 #include <sstream>
@@ -26,6 +26,7 @@
 
 #include <tcapict/fixture.h>
 
+#include "cerr_capture.h"
 #include "message_check.h"
 #include "sample_tensor.h"
 
@@ -127,20 +128,6 @@ namespace {
     }
 
     std::filesystem::path path_;
-  };
-
-  // Collects what is written to std::cerr while it is in scope.
-  class CerrCapture {
-  public:
-    CerrCapture() : previous_(std::cerr.rdbuf(captured_.rdbuf())) {}
-    CerrCapture(const CerrCapture&) = delete;
-    CerrCapture& operator=(const CerrCapture&) = delete;
-    ~CerrCapture() { std::cerr.rdbuf(previous_); }
-    std::string str() const { return captured_.str(); }
-
-  private:
-    std::ostringstream captured_;
-    std::streambuf* previous_;
   };
 
   // Checks that `dir` holds exactly one entry, named `name`.

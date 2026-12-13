@@ -23,6 +23,7 @@
 #include "tcapi/construction_destruction.h"
 #include "tcapi/cytnx_tensor_traits.h"
 #include "tcapi/cytnx_typed_tensor.h"
+#include "tcapi/debugging.h"
 #include "tcapi/miscellaneous.h"
 #include "tcapi/read_only_getters.h"
 #include "tcapi/tensor_linear_algebra.h"
@@ -453,7 +454,10 @@ namespace tcapi {
     diag(ctx, out);
   }
 
-  // Trace - partial trace over specified bond pairs
+  // Trace - partial trace over specified bond pairs.
+  // When bdidx_pairs is non-empty, logs each traced pair to std::cerr if
+  // tcapi::debug::is_verbose(1) holds (which reads and caches TCAPI_VERBOSE
+  // once on the first call that reaches tcapi::debug::get_verbose_level()).
   template <typename TenT>
   void trace(context_handle_t<TenT>& ctx, TenT& inout, const bond_idx_pairs_t<TenT>& bdidx_pairs) {
     cytnx::Tensor result = inout.backend;
@@ -481,7 +485,7 @@ namespace tcapi {
       cytnx::cytnx_uint64 curr_idx2 = std::distance(axis_map.begin(), it2);
 
       // Debug output
-      if (std::getenv("TCAPI_VERBOSE")) {
+      if (tcapi::debug::is_verbose(1)) {
         std::cerr << "trace: orig(" << orig_idx1 << "," << orig_idx2 << ") -> curr(" << curr_idx1
                   << "," << curr_idx2 << ") rank=" << result.shape().size() << std::endl;
       }
