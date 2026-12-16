@@ -80,10 +80,11 @@ namespace tcapi::debug {
  * - No two invocations of this macro or TCAPI_TIME_FUNCTION_WITH_INFO may be on the same line.
  *   Invocations on separate lines may share a block or nest.
  * - An invocation must be a statement of a block. As the unbraced body of an if, else, for or
- *   while it does not compile, unless it also breaks the first rule.
+ *   while it does not compile. Breaking the first rule as well can hide that error, and the
+ *   invocation then misbehaves.
  */
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope
-#define TCAPI_TIME_FUNCTION(name) TCAPI_TIME_FUNCTION_WITH_INFO(name, "")
+#define TCAPI_TIME_FUNCTION(name) TCAPI_TIME_FUNCTION_WITH_INFO((name), "")
 
 /**
  * @brief TCAPI_TIME_FUNCTION with tensor information appended to the function-entry line
@@ -94,7 +95,7 @@ namespace tcapi::debug {
  */
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope
 #define TCAPI_TIME_FUNCTION_WITH_INFO(name, info)                        \
-  tcapi::debug::Timer TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__)(name); \
+  tcapi::debug::Timer TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__){name}; \
   static_cast<void>(TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__));        \
   if (tcapi::debug::is_verbose(1)) {                                     \
     tcapi::debug::print_function_entry(name, info);                      \
