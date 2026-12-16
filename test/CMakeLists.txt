@@ -83,29 +83,43 @@ foreach(entry IN ITEMS "unset|unset:" "zero|set:0" "text|set:abc" "one|set:1" "t
   list(APPEND trace_verbose_tests ${test_name})
 endforeach()
 
-# Sources that must not compile: a timing macro as the unbraced body of an if,
-# which the macros reject by naming their Timer variable after its scope ended.
-# Each test builds its target, outside the default build, and passes only when
-# the compiler reports that variable as undeclared, as Clang ("use of undeclared
-# identifier") and GCC ("was not declared in this scope") word it. Matching the
-# diagnostic, not the variable's name alone, keeps a failure for another reason
-# from passing. The pattern allows color codes and either quote style around the
-# name. The tests share one build directory, so they never build at once.
+# source/compile_fail/unbraced_body.cpp puts a timing macro as the unbraced
+# body of an if, else, for or while, with no other invocation on its line, which
+# must not compile: the macro names its Timer variable in a statement after the
+# body, where the variable is out of scope. Each test builds that file for one
+# macro and one statement, outside the default build, and passes only when the
+# compiler reports that variable as undeclared, as
+# Clang ("use of undeclared identifier") and GCC ("was not declared in this
+# scope") word it. Matching the diagnostic, not the variable's name alone, keeps
+# a failure for another reason from passing. The pattern allows color codes and
+# either quote style around the name. The tests share one build directory, so
+# they never build at once.
 set(compile_fail_diagnostics
   "undeclared identifier [^ ]*tcapi_timer_[0-9]+"
   "tcapi_timer_[0-9]+[^ ]* was not declared in this scope"
 )
-foreach(macro IN ITEMS time_function time_function_with_info)
-  set(target compile_fail_${macro})
-  add_library(${target} OBJECT EXCLUDE_FROM_ALL source/compile_fail/${macro}_unbraced_if.cpp)
-  target_link_libraries(${target} PRIVATE TCAPI::TCAPI)
-  add_test(NAME ${target}
-    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${target} --config $<CONFIG>
-  )
-  set_tests_properties(${target} PROPERTIES
-    PASS_REGULAR_EXPRESSION "${compile_fail_diagnostics}"
-    RESOURCE_LOCK tcapi_compile_fail_build
-  )
+# The values unbraced_body.cpp selects a macro and a statement by.
+set(compile_fail_macros time_function time_function_with_info)
+set(compile_fail_with_info 0 1)
+set(compile_fail_statements if else for while)
+set(compile_fail_body_of 1 2 3 4)
+foreach(macro with_info IN ZIP_LISTS compile_fail_macros compile_fail_with_info)
+  foreach(statement body_of IN ZIP_LISTS compile_fail_statements compile_fail_body_of)
+    set(target compile_fail_${macro}_unbraced_${statement})
+    add_library(${target} OBJECT EXCLUDE_FROM_ALL source/compile_fail/unbraced_body.cpp)
+    target_compile_definitions(${target} PRIVATE
+      COMPILE_FAIL_WITH_INFO=${with_info}
+      COMPILE_FAIL_BODY_OF=${body_of}
+    )
+    target_link_libraries(${target} PRIVATE TCAPI::TCAPI)
+    add_test(NAME ${target}
+      COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${target} --config $<CONFIG>
+    )
+    set_tests_properties(${target} PROPERTIES
+      PASS_REGULAR_EXPRESSION "${compile_fail_diagnostics}"
+      RESOURCE_LOCK tcapi_compile_fail_build
+    )
+  endforeach()
 endforeach()
 
 # Run the examples that read decomposition outputs, so a change to an output's

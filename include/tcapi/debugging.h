@@ -75,25 +75,22 @@ namespace tcapi::debug {
  * @brief Macro that prints a function-entry line when TCAPI_VERBOSE >= 1 and times the rest of the
  * enclosing block, printing the time when TCAPI_VERBOSE >= 2
  *
- * Each invocation declares its own Timer, which lives until the end of the enclosing block, so a
- * block may hold several invocations of this macro and of TCAPI_TIME_FUNCTION_WITH_INFO as long
- * as no two are on the same line. An invocation must be a statement of a block: as the unbraced
- * body of an if, else, for or while it does not compile.
+ * Each invocation declares its own Timer, which lives until the end of the enclosing block. Two
+ * rules follow:
+ * - No two invocations of this macro or TCAPI_TIME_FUNCTION_WITH_INFO may be on the same line.
+ *   Invocations on separate lines may share a block or nest.
+ * - An invocation must be a statement of a block. As the unbraced body of an if, else, for or
+ *   while it does not compile, unless it also breaks the first rule.
  */
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope
-#define TCAPI_TIME_FUNCTION(name)                                        \
-  tcapi::debug::Timer TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__)(name); \
-  static_cast<void>(TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__));        \
-  if (tcapi::debug::is_verbose(1)) {                                     \
-    tcapi::debug::print_function_entry(name);                            \
-  }
+#define TCAPI_TIME_FUNCTION(name) TCAPI_TIME_FUNCTION_WITH_INFO(name, "")
 
 /**
  * @brief TCAPI_TIME_FUNCTION with tensor information appended to the function-entry line
  *
- * Each invocation declares its own Timer, as TCAPI_TIME_FUNCTION does, under the same rules: no two
- * invocations of either macro on one line of a block, and never as the unbraced body of an if,
- * else, for or while.
+ * Each invocation declares its own Timer, as TCAPI_TIME_FUNCTION does, and follows the two rules
+ * TCAPI_TIME_FUNCTION's comment states: no two invocations on one line, and each a statement of a
+ * block.
  */
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope
 #define TCAPI_TIME_FUNCTION_WITH_INFO(name, info)                        \
