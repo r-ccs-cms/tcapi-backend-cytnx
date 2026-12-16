@@ -65,6 +65,19 @@ TEST_CASE("TCAPI_VERBOSE Environment Variable Support") {
     });
   }
 
+  SUBCASE("Timing macros with a name that expands to a comma, inside a macro argument") {
+    // The comma stays inside parentheses, so the macro that CHECK_NOTHROW_MESSAGE passes its
+    // expanded first argument on to still sees two arguments.
+#define UTILITIES_TESTS_COMMA_NAME std::string{"comma", 5}
+    CHECK_NOTHROW_MESSAGE(
+        {
+          TCAPI_TIME_FUNCTION(UTILITIES_TESTS_COMMA_NAME);
+          TCAPI_TIME_FUNCTION_WITH_INFO(UTILITIES_TESTS_COMMA_NAME, "info");
+        },
+        "timing macros");
+#undef UTILITIES_TESTS_COMMA_NAME
+  }
+
   SUBCASE("Function entry logging") {
     CHECK_NOTHROW(print_function_entry("test_function"));
     CHECK_NOTHROW(print_function_entry("test_function", "additional_info"));

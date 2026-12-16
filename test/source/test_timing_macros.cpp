@@ -39,6 +39,29 @@ namespace {
     }
   }
 
+// A name whose expansion holds a comma outside parentheses.
+#define TIMING_MACROS_COMMA_NAME std::string{"comma", 5}
+
+  // Names that are not plain literals: one that would otherwise declare a function, a braced list,
+  // and one that expands to a comma outside parentheses, each given to both macros.
+  void name_forms() {
+    TCAPI_TIME_FUNCTION(std::string());
+    TCAPI_TIME_FUNCTION_WITH_INFO(std::string(), "info");
+    TCAPI_TIME_FUNCTION({"braced"});
+    TCAPI_TIME_FUNCTION_WITH_INFO({"braced"}, "info");
+    TCAPI_TIME_FUNCTION(TIMING_MACROS_COMMA_NAME);
+    TCAPI_TIME_FUNCTION_WITH_INFO(TIMING_MACROS_COMMA_NAME, "info");
+  }
+
+  struct Case {
+    std::string label;
+    void (*run)();
+    std::vector<std::string> entry_lines;
+    // In the order the Timers report: each when its block ends, so the innermost and the latest
+    // declared first.
+    std::vector<std::string_view> timed_names;
+  };
+
   std::vector<std::string> lines_of(const std::string& text) {
     std::vector<std::string> lines;
     std::istringstream stream(text);
@@ -48,7 +71,8 @@ namespace {
     return lines;
   }
 
-  // Whether `line` is "[TCAPI] <name> took <number> ms".
+  // Whether `line` is "[TCAPI] <name> took <time> ms", <time> being a non-empty run of digits and
+  // points, after a minus sign or not: the Timer's clock may be one the system can set back.
   bool is_timing_line(std::string_view line, std::string_view name) {
     const std::string prefix = "[TCAPI] " + std::string(name) + " took ";
     constexpr std::string_view suffix = " ms";
@@ -56,9 +80,12 @@ namespace {
         || !line.ends_with(suffix)) {
       return false;
     }
-    const std::string_view number
+    std::string_view number
         = line.substr(prefix.size(), line.size() - prefix.size() - suffix.size());
-    return number.find_first_not_of("0123456789.") == std::string_view::npos;
+    if (number.starts_with('-')) {
+      number.remove_prefix(1);
+    }
+    return !number.empty() && number.find_first_not_of("0123456789.") == std::string_view::npos;
   }
 
   int fail(const std::string& message, const std::string& output) {
@@ -74,43 +101,60 @@ int main(int argc, char* argv[]) {
     return 1;
   }
   const std::string_view level = argv[1];
-
-  std::string output;
-  {
-    const CoutCapture capture;
-    timed_blocks();
-    output = capture.str();
+  if (level != "0" && level != "1" && level != "2") {
+    std::cerr << "test_timing_macros: unknown level '" << level << "'\n";
+    return 1;
   }
 
-  const std::vector<std::string> entry_lines
-      = {"[TCAPI] first", "[TCAPI] second - info", "[TCAPI] nested"};
-  const std::vector<std::string> lines = lines_of(output);
+  const std::vector<Case> cases = {
+      {"timed_blocks",
+       timed_blocks,
+       {"[TCAPI] first", "[TCAPI] second - info", "[TCAPI] nested"},
+       {"nested", "second", "first"}},
+      {"name_forms",
+       name_forms,
+       {"[TCAPI] ", "[TCAPI]  - info", "[TCAPI] braced", "[TCAPI] braced - info", "[TCAPI] comma",
+        "[TCAPI] comma - info"},
+       {"comma", "comma", "braced", "braced", "", ""}},
+  };
 
-  if (level == "0") {
-    return output.empty() ? 0 : fail("expected no output at level 0", output);
-  }
-  if (level == "1") {
-    return lines == entry_lines ? 0 : fail("expected the three entry lines at level 1", output);
-  }
-  if (level == "2") {
-    // Each Timer reports when its block ends: the nested one first, then the outer ones in
-    // reverse order of declaration.
-    const std::vector<std::string_view> timed_names = {"nested", "second", "first"};
-    if (lines.size() != entry_lines.size() + timed_names.size()) {
-      return fail("expected three entry lines and three timing lines at level 2", output);
+  for (const Case& c : cases) {
+    std::string output;
+    {
+      const CoutCapture capture;
+      c.run();
+      output = capture.str();
     }
-    for (std::size_t i = 0; i < entry_lines.size(); ++i) {
-      if (lines[i] != entry_lines[i]) {
-        return fail("entry line " + std::to_string(i) + " differs at level 2", output);
+    const std::vector<std::string> lines = lines_of(output);
+
+    if (level == "0") {
+      if (!output.empty()) {
+        return fail(c.label + ": expected no output at level 0", output);
+      }
+      continue;
+    }
+    if (level == "1") {
+      if (lines != c.entry_lines) {
+        return fail(c.label + ": expected only the entry lines at level 1", output);
+      }
+      continue;
+    }
+    if (lines.size() != c.entry_lines.size() + c.timed_names.size()) {
+      return fail(c.label + ": expected the entry lines and one timing line per Timer at level 2",
+                  output);
+    }
+    for (std::size_t i = 0; i < c.entry_lines.size(); ++i) {
+      if (lines[i] != c.entry_lines[i]) {
+        return fail(c.label + ": entry line " + std::to_string(i) + " differs at level 2", output);
       }
     }
-    for (std::size_t i = 0; i < timed_names.size(); ++i) {
-      if (!is_timing_line(lines[entry_lines.size() + i], timed_names[i])) {
-        return fail("expected a timing line for '" + std::string(timed_names[i]) + "'", output);
+    for (std::size_t i = 0; i < c.timed_names.size(); ++i) {
+      if (!is_timing_line(lines[c.entry_lines.size() + i], c.timed_names[i])) {
+        return fail(
+            c.label + ": expected a timing line for '" + std::string(c.timed_names[i]) + "'",
+            output);
       }
     }
-    return 0;
   }
-  std::cerr << "test_timing_macros: unknown level '" << level << "'\n";
-  return 1;
+  return 0;
 }
