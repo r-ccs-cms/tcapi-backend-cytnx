@@ -30,10 +30,12 @@ namespace {
     std::streambuf* previous_;
   };
 
-  // Two invocations on separate lines of one block, and one in a nested block.
+  // Invocations on separate lines of one block, one with empty information, and one in a nested
+  // block.
   void timed_blocks() {
     TCAPI_TIME_FUNCTION("first");
     TCAPI_TIME_FUNCTION_WITH_INFO("second", "info");
+    TCAPI_TIME_FUNCTION_WITH_INFO("third", "");
     {
       TCAPI_TIME_FUNCTION("nested");
     }
@@ -109,8 +111,8 @@ int main(int argc, char* argv[]) {
   const std::vector<Case> cases = {
       {"timed_blocks",
        timed_blocks,
-       {"[TCAPI] first", "[TCAPI] second - info", "[TCAPI] nested"},
-       {"nested", "second", "first"}},
+       {"[TCAPI] first", "[TCAPI] second - info", "[TCAPI] third", "[TCAPI] nested"},
+       {"nested", "third", "second", "first"}},
       {"name_forms",
        name_forms,
        {"[TCAPI] ", "[TCAPI]  - info", "[TCAPI] braced", "[TCAPI] braced - info", "[TCAPI] comma",

@@ -99,7 +99,8 @@ namespace tcapi::debug {
   }
 
 /**
- * @brief TCAPI_TIME_FUNCTION with tensor information appended to the function-entry line
+ * @brief TCAPI_TIME_FUNCTION with tensor information appended to the function-entry line, as
+ * " - <info>", when that information is not empty
  *
  * Each invocation declares its own Timer, as TCAPI_TIME_FUNCTION does, and follows the two rules
  * TCAPI_TIME_FUNCTION's comment states: no two invocations on one line, and each a statement of a

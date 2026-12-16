@@ -105,15 +105,16 @@ endforeach()
 # macro and one statement, outside the default build, and passes only when the
 # compiler reports that variable as undeclared, as Clang ("use of undeclared
 # identifier") and GCC ("was not declared in this scope") word it in the C
-# locale, which the tests set. Matching the diagnostic, not the variable's name
-# alone, keeps a failure for another reason from passing. The pattern allows
-# color codes and either quote style around the name. A target takes TCAPI's
-# include directories without linking TCAPI, so its build compiles that one
-# file and nothing whose output could match. The tests share one build
-# directory, so they never build at once.
+# locale, which the tests set. Matching the whole diagnostic from its "error: "
+# label, not the variable's name alone, keeps a failure for another reason from
+# passing, including one whose output only quotes a path or a command line. The
+# pattern allows color codes and either quote style around the name. A target
+# takes TCAPI's include directories without linking TCAPI, so its build
+# compiles that one file and nothing whose output could match. The tests share
+# one build directory, so they never build at once.
 set(compile_fail_diagnostics
-  "undeclared identifier [^ ]*tcapi_timer_[0-9]+"
-  "tcapi_timer_[0-9]+[^ ]* was not declared in this scope"
+  "error: [^ ]*use of undeclared identifier [^ ]*tcapi_timer_[0-9]+"
+  "error: [^ ]*tcapi_timer_[0-9]+[^ ]* was not declared in this scope"
 )
 # The values unbraced_body.cpp selects a macro and a statement by.
 set(compile_fail_macros time_function time_function_with_info)
