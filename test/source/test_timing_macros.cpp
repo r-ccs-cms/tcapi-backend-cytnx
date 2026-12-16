@@ -10,6 +10,7 @@
 #include <streambuf>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -30,8 +31,9 @@ namespace {
     std::streambuf* previous_;
   };
 
-  // Invocations on separate lines of one block, one with empty information, and one in a nested
-  // block.
+  // Invocations on separate lines of one block, one with empty information, one in a nested block,
+  // and one after that block, so the nested Timer reports when its own block ends, before the
+  // function does.
   void timed_blocks() {
     TCAPI_TIME_FUNCTION("first");
     TCAPI_TIME_FUNCTION_WITH_INFO("second", "info");
@@ -39,6 +41,7 @@ namespace {
     {
       TCAPI_TIME_FUNCTION("nested");
     }
+    TCAPI_TIME_FUNCTION("after");
   }
 
 // A name whose expansion holds a comma outside parentheses.
@@ -55,13 +58,21 @@ namespace {
     TCAPI_TIME_FUNCTION_WITH_INFO(TIMING_MACROS_COMMA_NAME, "info");
   }
 
+  // One line of expected output: an entry line, compared whole, or the timing line of the Timer
+  // with the given name, whose time varies.
+  struct Expected {
+    bool timing;
+    std::string text;
+  };
+
+  Expected entry(std::string line) { return {false, std::move(line)}; }
+  Expected timing(std::string name) { return {true, std::move(name)}; }
+
   struct Case {
     std::string label;
     void (*run)();
-    std::vector<std::string> entry_lines;
-    // In the order the Timers report: each when its block ends, so the innermost and the latest
-    // declared first.
-    std::vector<std::string_view> timed_names;
+    // The output at level 2; level 1 prints the entry lines alone, level 0 nothing.
+    std::vector<Expected> expected;
   };
 
   std::vector<std::string> lines_of(const std::string& text) {
@@ -111,13 +122,15 @@ int main(int argc, char* argv[]) {
   const std::vector<Case> cases = {
       {"timed_blocks",
        timed_blocks,
-       {"[TCAPI] first", "[TCAPI] second - info", "[TCAPI] third", "[TCAPI] nested"},
-       {"nested", "third", "second", "first"}},
+       {entry("[TCAPI] first"), entry("[TCAPI] second - info"), entry("[TCAPI] third"),
+        entry("[TCAPI] nested"), timing("nested"), entry("[TCAPI] after"), timing("after"),
+        timing("third"), timing("second"), timing("first")}},
       {"name_forms",
        name_forms,
-       {"[TCAPI] ", "[TCAPI]  - info", "[TCAPI] braced", "[TCAPI] braced - info", "[TCAPI] comma",
-        "[TCAPI] comma - info"},
-       {"comma", "comma", "braced", "braced", "", ""}},
+       {entry("[TCAPI] "), entry("[TCAPI]  - info"), entry("[TCAPI] braced"),
+        entry("[TCAPI] braced - info"), entry("[TCAPI] comma"), entry("[TCAPI] comma - info"),
+        timing("comma"), timing("comma"), timing("braced"), timing("braced"), timing(""),
+        timing("")}},
   };
 
   for (const Case& c : cases) {
@@ -129,31 +142,25 @@ int main(int argc, char* argv[]) {
     }
     const std::vector<std::string> lines = lines_of(output);
 
-    if (level == "0") {
-      if (!output.empty()) {
-        return fail(c.label + ": expected no output at level 0", output);
+    std::vector<Expected> expected;
+    if (level != "0") {
+      for (const Expected& e : c.expected) {
+        if (level == "2" || !e.timing) {
+          expected.push_back(e);
+        }
       }
-      continue;
     }
-    if (level == "1") {
-      if (lines != c.entry_lines) {
-        return fail(c.label + ": expected only the entry lines at level 1", output);
-      }
-      continue;
-    }
-    if (lines.size() != c.entry_lines.size() + c.timed_names.size()) {
-      return fail(c.label + ": expected the entry lines and one timing line per Timer at level 2",
+    if (lines.size() != expected.size()) {
+      return fail(c.label + ": expected " + std::to_string(expected.size()) + " lines at level "
+                      + std::string(level),
                   output);
     }
-    for (std::size_t i = 0; i < c.entry_lines.size(); ++i) {
-      if (lines[i] != c.entry_lines[i]) {
-        return fail(c.label + ": entry line " + std::to_string(i) + " differs at level 2", output);
-      }
-    }
-    for (std::size_t i = 0; i < c.timed_names.size(); ++i) {
-      if (!is_timing_line(lines[c.entry_lines.size() + i], c.timed_names[i])) {
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+      const bool matches = expected[i].timing ? is_timing_line(lines[i], expected[i].text)
+                                              : lines[i] == expected[i].text;
+      if (!matches) {
         return fail(
-            c.label + ": expected a timing line for '" + std::string(c.timed_names[i]) + "'",
+            c.label + ": line " + std::to_string(i) + " differs at level " + std::string(level),
             output);
       }
     }

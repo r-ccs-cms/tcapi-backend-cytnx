@@ -107,11 +107,11 @@ endforeach()
 # identifier") and GCC ("was not declared in this scope") word it in the C
 # locale, which the tests set. Matching the whole diagnostic from its "error: "
 # label, not the variable's name alone, keeps a failure for another reason from
-# passing, including one whose output only quotes a path or a command line. The
-# pattern allows color codes and either quote style around the name. A target
-# takes TCAPI's include directories without linking TCAPI, so its build
-# compiles that one file and nothing whose output could match. The tests share
-# one build directory, so they never build at once.
+# passing, unless a path or command line in the output itself holds that whole
+# diagnostic. The pattern allows color codes and either quote style around the
+# name. A target takes TCAPI's include directories without linking TCAPI, so
+# its build compiles that one file and nothing whose output could match. The
+# tests share one build directory, so they never build at once.
 set(compile_fail_diagnostics
   "error: [^ ]*use of undeclared identifier [^ ]*tcapi_timer_[0-9]+"
   "error: [^ ]*tcapi_timer_[0-9]+[^ ]* was not declared in this scope"

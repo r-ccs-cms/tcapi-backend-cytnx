@@ -78,8 +78,11 @@ namespace tcapi::debug {
  * Each invocation declares its own Timer, which lives until the end of the enclosing block. The
  * Timer variable's name is built from the invocation's line, and a statement after the declaration
  * names the variable again. Two rules follow:
- * - No two invocations of this macro or TCAPI_TIME_FUNCTION_WITH_INFO may be on the same line.
- *   Invocations on separate lines may share a block or nest.
+ * - No two invocations of this macro or TCAPI_TIME_FUNCTION_WITH_INFO may be on the same line,
+ *   where invocations written in another macro's definition all count as on the line that macro
+ *   is invoked on. Invocations on separate lines may share a block or nest, and so may
+ *   invocations on separate lines of one macro argument, which Clang and GCC number by those
+ *   lines.
  * - An invocation must be a statement of a block. As the unbraced body of an if, else, for or
  *   while it does not compile. Breaking the first rule as well can hide that error, and the
  *   invocation then misbehaves.
