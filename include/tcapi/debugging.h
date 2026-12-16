@@ -67,24 +67,40 @@ namespace tcapi::debug {
     std::chrono::high_resolution_clock::time_point start_time_;
   };
 
+#define TCAPI_DETAIL_CONCAT_IMPL(a, b) a##b
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage): macro-expands a and b, such as __LINE__, before TCAPI_DETAIL_CONCAT_IMPL pastes them
+#define TCAPI_DETAIL_CONCAT(a, b) TCAPI_DETAIL_CONCAT_IMPL(a, b)
+
 /**
- * @brief Macro for automatic function timing when TCAPI_VERBOSE >= 2
+ * @brief Macro that prints a function-entry line when TCAPI_VERBOSE >= 1 and times the rest of the
+ * enclosing block, printing the time when TCAPI_VERBOSE >= 2
+ *
+ * Each invocation declares its own Timer, which lives until the end of the enclosing block, so a
+ * block may hold several invocations of this macro and of TCAPI_TIME_FUNCTION_WITH_INFO as long
+ * as no two are on the same line. An invocation must be a statement of a block: as the unbraced
+ * body of an if, else, for or while it does not compile.
  */
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope
-#define TCAPI_TIME_FUNCTION(name)             \
-  tcapi::debug::Timer timer(name);            \
-  if (tcapi::debug::is_verbose(1)) {          \
-    tcapi::debug::print_function_entry(name); \
+#define TCAPI_TIME_FUNCTION(name)                                        \
+  tcapi::debug::Timer TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__)(name); \
+  static_cast<void>(TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__));        \
+  if (tcapi::debug::is_verbose(1)) {                                     \
+    tcapi::debug::print_function_entry(name);                            \
   }
 
 /**
- * @brief Macro for timing with tensor information
+ * @brief TCAPI_TIME_FUNCTION with tensor information appended to the function-entry line
+ *
+ * Each invocation declares its own Timer, as TCAPI_TIME_FUNCTION does, under the same rules: no two
+ * invocations of either macro on one line of a block, and never as the unbraced body of an if,
+ * else, for or while.
  */
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope
-#define TCAPI_TIME_FUNCTION_WITH_INFO(name, info)   \
-  tcapi::debug::Timer timer(name);                  \
-  if (tcapi::debug::is_verbose(1)) {                \
-    tcapi::debug::print_function_entry(name, info); \
+#define TCAPI_TIME_FUNCTION_WITH_INFO(name, info)                        \
+  tcapi::debug::Timer TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__)(name); \
+  static_cast<void>(TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__));        \
+  if (tcapi::debug::is_verbose(1)) {                                     \
+    tcapi::debug::print_function_entry(name, info);                      \
   }
 
 }  // namespace tcapi::debug

@@ -12,17 +12,18 @@ config	source/tensor_traits.cpp	-DTCAPICYTNX_USE_GESDD -std=gnu++20
 1	nolint	include/tcapi/construction_destruction.h	// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::assign_from_range takes Func&& by specification and calls coors2idx per element	Func&& coors2idx) {
 1	nolint	include/tcapi/cytnx_typed_tensor_impl.h	// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::for_each takes Func&& by specification and calls f per element	void for_each(context_handle_t<TenT>& ctx, TenT& inout, Func&& f) {
 1	nolint	include/tcapi/cytnx_typed_tensor_impl.h	// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::for_each takes Func&& by specification and calls f per element	void for_each(context_handle_t<TenT>& ctx, const TenT& in, Func&& f) {
-1	nolint	include/tcapi/debugging.h	// NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope	#define TCAPI_TIME_FUNCTION(name)             \
-1	nolint	include/tcapi/debugging.h	// NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope	#define TCAPI_TIME_FUNCTION_WITH_INFO(name, info)   \
+1	nolint	include/tcapi/debugging.h	// NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope	#define TCAPI_TIME_FUNCTION(name)                                        \
+1	nolint	include/tcapi/debugging.h	// NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope	#define TCAPI_TIME_FUNCTION_WITH_INFO(name, info)                        \
+1	nolint	include/tcapi/debugging.h	// NOLINTNEXTLINE(cppcoreguidelines-macro-usage): macro-expands a and b, such as __LINE__, before TCAPI_DETAIL_CONCAT_IMPL pastes them	#define TCAPI_DETAIL_CONCAT(a, b) TCAPI_DETAIL_CONCAT_IMPL(a, b)
 1	nolint	include/tcapi/detail/cytnx_io_adapter.h	// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): binds a temporary stream as well, and reads from strg without moving from it	StorageLike&& strg, CytnxTensor<ElemT>& a) {
 1	nolint	include/tcapi/io_operations.h	// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::save takes Storage&& by specification so that a temporary binds, and writes to strg without moving from it	inline void save(context_handle_t<TenT>& ctx, const TenT& a, Storage&& strg) {
 1	nolint	include/tcapi/miscellaneous.h	// NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::to_range takes Func&& by specification and calls coors2idx per element	void to_range(context_handle_t<TenT>& ctx, const TenT& a, RandomIt first, Func&& coors2idx) {
 1	suppressed	source/construction_destruction.cpp	1
-1	suppressed	source/debugging.cpp	2
+1	suppressed	source/debugging.cpp	3
 1	suppressed	source/io_operations.cpp	2
-1	suppressed	source/miscellaneous.cpp	3
+1	suppressed	source/miscellaneous.cpp	4
 1	suppressed	source/read_only_getters.cpp	0
-1	suppressed	source/tcapi_base.cpp	8
+1	suppressed	source/tcapi_base.cpp	9
 1	suppressed	source/tensor_linear_algebra.cpp	0
 1	suppressed	source/tensor_manipulation.cpp	0
 1	suppressed	source/tensor_traits.cpp	0

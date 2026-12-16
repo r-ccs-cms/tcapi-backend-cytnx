@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <complex>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -50,6 +51,18 @@ TEST_CASE("TCAPI_VERBOSE Environment Variable Support") {
     static_assert(!std::is_copy_assignable_v<Timer>);
     static_assert(!std::is_move_constructible_v<Timer>);
     static_assert(!std::is_move_assignable_v<Timer>);
+  }
+
+  SUBCASE("Timing macros on separate lines of one block") {
+    // Each invocation declares its own Timer, so the two macros can share a block and a nested
+    // block can invoke one again.
+    CHECK_NOTHROW({
+      TCAPI_TIME_FUNCTION("first");
+      TCAPI_TIME_FUNCTION_WITH_INFO("second", std::string("info"));
+      {
+        TCAPI_TIME_FUNCTION("nested");
+      }
+    });
   }
 
   SUBCASE("Function entry logging") {

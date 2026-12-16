@@ -83,6 +83,31 @@ foreach(entry IN ITEMS "unset|unset:" "zero|set:0" "text|set:abc" "one|set:1" "t
   list(APPEND trace_verbose_tests ${test_name})
 endforeach()
 
+# Sources that must not compile: a timing macro as the unbraced body of an if,
+# which the macros reject by naming their Timer variable after its scope ended.
+# Each test builds its target, outside the default build, and passes only when
+# the compiler reports that variable as undeclared, as Clang ("use of undeclared
+# identifier") and GCC ("was not declared in this scope") word it. Matching the
+# diagnostic, not the variable's name alone, keeps a failure for another reason
+# from passing. The pattern allows color codes and either quote style around the
+# name. The tests share one build directory, so they never build at once.
+set(compile_fail_diagnostics
+  "undeclared identifier [^ ]*tcapi_timer_[0-9]+"
+  "tcapi_timer_[0-9]+[^ ]* was not declared in this scope"
+)
+foreach(macro IN ITEMS time_function time_function_with_info)
+  set(target compile_fail_${macro})
+  add_library(${target} OBJECT EXCLUDE_FROM_ALL source/compile_fail/${macro}_unbraced_if.cpp)
+  target_link_libraries(${target} PRIVATE TCAPI::TCAPI)
+  add_test(NAME ${target}
+    COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${target} --config $<CONFIG>
+  )
+  set_tests_properties(${target} PROPERTIES
+    PASS_REGULAR_EXPRESSION "${compile_fail_diagnostics}"
+    RESOURCE_LOCK tcapi_compile_fail_build
+  )
+endforeach()
+
 # Run the examples that read decomposition outputs, so a change to an output's
 # shape fails ctest instead of only the example binary. They exist when the
 # parent project is configured with BUILD_EXAMPLES (on by default).
