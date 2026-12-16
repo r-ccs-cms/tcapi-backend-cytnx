@@ -3,6 +3,7 @@
 
 #include <cerrno>
 #include <complex>
+#include <string>
 #include <type_traits>
 #include <vector>
 
@@ -50,6 +51,31 @@ TEST_CASE("TCAPI_VERBOSE Environment Variable Support") {
     static_assert(!std::is_copy_assignable_v<Timer>);
     static_assert(!std::is_move_constructible_v<Timer>);
     static_assert(!std::is_move_assignable_v<Timer>);
+  }
+
+  SUBCASE("Timing macros on separate lines of one block") {
+    // Each invocation declares its own Timer, so the two macros can share a block and a nested
+    // block can invoke one again.
+    CHECK_NOTHROW({
+      TCAPI_TIME_FUNCTION("first");
+      TCAPI_TIME_FUNCTION_WITH_INFO("second", std::string("info"));
+      {
+        TCAPI_TIME_FUNCTION("nested");
+      }
+    });
+  }
+
+  SUBCASE("Timing macros with a name that expands to a comma, inside a macro argument") {
+    // The comma stays inside parentheses, so the macro that CHECK_NOTHROW_MESSAGE passes its
+    // expanded first argument on to still sees two arguments.
+#define UTILITIES_TESTS_COMMA_NAME std::string{"comma", 5}
+    CHECK_NOTHROW_MESSAGE(
+        {
+          TCAPI_TIME_FUNCTION(UTILITIES_TESTS_COMMA_NAME);
+          TCAPI_TIME_FUNCTION_WITH_INFO(UTILITIES_TESTS_COMMA_NAME, "info");
+        },
+        "timing macros");
+#undef UTILITIES_TESTS_COMMA_NAME
   }
 
   SUBCASE("Function entry logging") {

@@ -83,6 +83,67 @@ foreach(entry IN ITEMS "unset|unset:" "zero|set:0" "text|set:abc" "one|set:1" "t
   list(APPEND trace_verbose_tests ${test_name})
 endforeach()
 
+# Process-isolated tests of what the timing macros print at each TCAPI_VERBOSE level.
+add_executable(test_timing_macros source/test_timing_macros.cpp)
+target_link_libraries(test_timing_macros PRIVATE TCAPI::TCAPI)
+tcapi_enable_warnings(test_timing_macros)
+
+set(timing_macros_tests)
+foreach(level IN ITEMS 0 1 2)
+  set(test_name timing_macros_${level})
+  add_test(NAME ${test_name} COMMAND test_timing_macros ${level})
+  set_tests_properties(${test_name} PROPERTIES
+    ENVIRONMENT_MODIFICATION "TCAPI_VERBOSE=set:${level}"
+  )
+  list(APPEND timing_macros_tests ${test_name})
+endforeach()
+
+# source/compile_fail/unbraced_body.cpp puts a timing macro as the unbraced
+# body of an if, else, for or while, with no other invocation on its line, which
+# must not compile: the macro names its Timer variable in a statement after the
+# body, where the variable is out of scope. Each test builds that file for one
+# macro and one statement, outside the default build, and passes only when the
+# compiler reports that variable as undeclared, as Clang ("use of undeclared
+# identifier") and GCC ("was not declared in this scope") word it in the C
+# locale, which the tests set. Matching the whole diagnostic from its "error: "
+# label, not the variable's name alone, keeps a failure for another reason from
+# passing, unless a path or command line in the output itself holds that whole
+# diagnostic. The pattern allows color codes and either quote style around the
+# name. A target takes TCAPI's include directories without linking TCAPI, so
+# its build compiles that one file and nothing whose output could match. The
+# tests share one build directory, so they never build at once.
+set(compile_fail_diagnostics
+  "error: [^ ]*use of undeclared identifier [^ ]*tcapi_timer_[0-9]+"
+  "error: [^ ]*tcapi_timer_[0-9]+[^ ]* was not declared in this scope"
+)
+# The values unbraced_body.cpp selects a macro and a statement by.
+set(compile_fail_macros time_function time_function_with_info)
+set(compile_fail_with_info 0 1)
+set(compile_fail_statements if else for while)
+set(compile_fail_body_of 1 2 3 4)
+foreach(macro with_info IN ZIP_LISTS compile_fail_macros compile_fail_with_info)
+  foreach(statement body_of IN ZIP_LISTS compile_fail_statements compile_fail_body_of)
+    set(target compile_fail_${macro}_unbraced_${statement})
+    add_library(${target} OBJECT EXCLUDE_FROM_ALL source/compile_fail/unbraced_body.cpp)
+    target_compile_definitions(${target} PRIVATE
+      COMPILE_FAIL_WITH_INFO=${with_info}
+      COMPILE_FAIL_BODY_OF=${body_of}
+    )
+    target_include_directories(${target} PRIVATE
+      $<TARGET_PROPERTY:TCAPI::TCAPI,INTERFACE_INCLUDE_DIRECTORIES>
+    )
+    target_compile_features(${target} PRIVATE cxx_std_20)
+    add_test(NAME ${target}
+      COMMAND ${CMAKE_COMMAND} --build ${CMAKE_BINARY_DIR} --target ${target} --config $<CONFIG>
+    )
+    set_tests_properties(${target} PROPERTIES
+      PASS_REGULAR_EXPRESSION "${compile_fail_diagnostics}"
+      ENVIRONMENT "LC_ALL=C"
+      RESOURCE_LOCK tcapi_compile_fail_build
+    )
+  endforeach()
+endforeach()
+
 # Run the examples that read decomposition outputs, so a change to an output's
 # shape fails ctest instead of only the example binary. They exist when the
 # parent project is configured with BUILD_EXAMPLES (on by default).
@@ -103,7 +164,7 @@ endif()
 
 get_test_property(${PROJECT_NAME} ENVIRONMENT tcapi_tests_env)
 if(tcapi_tests_env)
-  set_tests_properties(${trace_verbose_tests} PROPERTIES
+  set_tests_properties(${trace_verbose_tests} ${timing_macros_tests} PROPERTIES
     ENVIRONMENT "${tcapi_tests_env}"
   )
 endif()

@@ -67,24 +67,54 @@ namespace tcapi::debug {
     std::chrono::high_resolution_clock::time_point start_time_;
   };
 
+#define TCAPI_DETAIL_CONCAT_IMPL(a, b) a##b
+// NOLINTNEXTLINE(cppcoreguidelines-macro-usage): macro-expands a and b, such as __LINE__, before TCAPI_DETAIL_CONCAT_IMPL pastes them
+#define TCAPI_DETAIL_CONCAT(a, b) TCAPI_DETAIL_CONCAT_IMPL(a, b)
+
 /**
- * @brief Macro for automatic function timing when TCAPI_VERBOSE >= 2
+ * @brief Macro that prints a function-entry line when TCAPI_VERBOSE >= 1 and times the rest of the
+ * enclosing block, printing the time when TCAPI_VERBOSE >= 2
+ *
+ * Each invocation declares its own Timer, which lives until the end of the enclosing block. The
+ * Timer variable's name is built from the invocation's line, and a statement after the declaration
+ * names the variable again. Two rules follow:
+ * - No two invocations of this macro or TCAPI_TIME_FUNCTION_WITH_INFO may be on the same line,
+ *   where invocations written in another macro's definition all count as on the line that macro
+ *   is invoked on. Invocations on separate lines may share a block or nest, and so may
+ *   invocations on separate lines of one macro argument, which Clang and GCC number by those
+ *   lines.
+ * - An invocation must be a statement of a block. As the unbraced body of an if, else, for or
+ *   while it does not compile. Breaking the first rule as well can hide that error, and the
+ *   invocation then misbehaves.
  */
+// Both macros initialize the Timer from a Timer prvalue, so that name is always read as a
+// constructor argument, even std::string() or a braced list, never as part of a declarator, and a
+// comma that name expands to stays inside parentheses, where a macro that the invocation is an
+// argument of does not split it. TCAPI_TIME_FUNCTION repeats the body instead of passing name on to
+// TCAPI_TIME_FUNCTION_WITH_INFO, because passing it on would split such a comma or, parenthesized,
+// reject a braced list.
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope
-#define TCAPI_TIME_FUNCTION(name)             \
-  tcapi::debug::Timer timer(name);            \
-  if (tcapi::debug::is_verbose(1)) {          \
-    tcapi::debug::print_function_entry(name); \
+#define TCAPI_TIME_FUNCTION(name)                                                              \
+  tcapi::debug::Timer TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__) = tcapi::debug::Timer(name); \
+  static_cast<void>(TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__));                              \
+  if (tcapi::debug::is_verbose(1)) {                                                           \
+    tcapi::debug::print_function_entry(name);                                                  \
   }
 
 /**
- * @brief Macro for timing with tensor information
+ * @brief TCAPI_TIME_FUNCTION with tensor information appended to the function-entry line, as
+ * " - <info>", when that information is not empty
+ *
+ * Each invocation declares its own Timer, as TCAPI_TIME_FUNCTION does, and follows the two rules
+ * TCAPI_TIME_FUNCTION's comment states: no two invocations on one line, and each a statement of a
+ * block.
  */
 // NOLINTNEXTLINE(cppcoreguidelines-macro-usage): declares a Timer in the caller's scope
-#define TCAPI_TIME_FUNCTION_WITH_INFO(name, info)   \
-  tcapi::debug::Timer timer(name);                  \
-  if (tcapi::debug::is_verbose(1)) {                \
-    tcapi::debug::print_function_entry(name, info); \
+#define TCAPI_TIME_FUNCTION_WITH_INFO(name, info)                                              \
+  tcapi::debug::Timer TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__) = tcapi::debug::Timer(name); \
+  static_cast<void>(TCAPI_DETAIL_CONCAT(tcapi_timer_, __LINE__));                              \
+  if (tcapi::debug::is_verbose(1)) {                                                           \
+    tcapi::debug::print_function_entry(name, info);                                            \
   }
 
 }  // namespace tcapi::debug
