@@ -480,6 +480,9 @@ namespace tcapi {
       if (it1 == axis_map.end() || it2 == axis_map.end()) {
         throw std::invalid_argument("trace: axis index not found in mapping");
       }
+      if (it1 == it2) {
+        throw std::invalid_argument("trace: cannot trace an axis with itself");
+      }
 
       cytnx::cytnx_uint64 curr_idx1 = std::distance(axis_map.begin(), it1);
       cytnx::cytnx_uint64 curr_idx2 = std::distance(axis_map.begin(), it2);
@@ -493,9 +496,12 @@ namespace tcapi {
       // Perform trace
       result = result.Trace(curr_idx1, curr_idx2);
 
-      // Update axis mapping: remove the two traced axes
-      axis_map.erase(it1 < it2 ? it1 : it2);
-      axis_map.erase(it1 < it2 ? (it2 - 1) : it1);
+      // Erase the larger position first so the earlier iterator stays valid; erasing the smaller
+      // one first invalidates the larger iterator.
+      const auto lo = std::min(it1, it2);
+      const auto hi = std::max(it1, it2);
+      axis_map.erase(hi);
+      axis_map.erase(lo);
     }
 
     inout.backend = result;
