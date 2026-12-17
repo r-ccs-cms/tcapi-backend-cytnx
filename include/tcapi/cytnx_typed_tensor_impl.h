@@ -64,6 +64,15 @@ namespace tcapi {
                                    + problem);
     }
 
+    /// Formats `shape` as `{d0, d1, ...}` for error messages.
+    inline std::string shape_text(const std::vector<cytnx::cytnx_uint64>& shape) {
+      std::string text = "{";
+      for (size_t b = 0; b < shape.size(); ++b) {
+        text += (b == 0 ? "" : ", ") + std::to_string(shape[b]);
+      }
+      return text + "}";
+    }
+
     /// Throws std::invalid_argument when some input of `ins` is a
     /// default-constructed tensor, which holds no elements (Cytnx dtype Void).
     /// Its shape is empty, like a zeroth-order tensor's, so require_same_shape
@@ -86,13 +95,6 @@ namespace tcapi {
       if (ins.empty()) {
         return;
       }
-      const auto shape_text = [](const std::vector<cytnx::cytnx_uint64>& shape) {
-        std::string text = "{";
-        for (size_t b = 0; b < shape.size(); ++b) {
-          text += (b == 0 ? "" : ", ") + std::to_string(shape[b]);
-        }
-        return text + "}";
-      };
       const auto& shape = ins[0].get().backend.shape();
       for (size_t i = 1; i < ins.size(); ++i) {
         const auto& other = ins[i].get().backend.shape();
@@ -1658,6 +1660,8 @@ namespace tcapi {
     if (ins.empty()) {
       throw std::invalid_argument("Cannot concatenate empty list of tensors");
     }
+    detail::require_initialized(ins, "concatenate");
+    detail::require_same_device(ins, "concatenate");
 
     const auto& first = ins[0].get().backend;
     auto first_shape = first.shape();
@@ -1672,14 +1676,20 @@ namespace tcapi {
       const auto& tensor = ins[i].get().backend;
       auto shape = tensor.shape();
 
+      const auto shape_error = [&](const std::string& rule) {
+        return detail::input_error(
+            "concatenate", i,
+            "has shape " + detail::shape_text(shape) + ", but input 0 has shape "
+                + detail::shape_text(first_shape) + "; every input must have the same " + rule);
+      };
+
       if (shape.size() != first_shape.size()) {
-        throw std::invalid_argument("All tensors must have the same rank");
+        throw shape_error("order");
       }
 
       for (size_t j = 0; j < shape.size(); ++j) {
         if (j != concat_bdidx && shape[j] != first_shape[j]) {
-          throw std::invalid_argument(
-              "All tensors must have the same shape except along concat dimension");
+          throw shape_error("shape except along bond " + std::to_string(concat_bdidx));
         }
       }
 
@@ -1724,15 +1734,15 @@ namespace tcapi {
     if (ins.empty()) {
       throw std::invalid_argument("Cannot stack empty list of tensors");
     }
+    detail::require_initialized(ins, "stack");
+    detail::require_same_shape(ins, "stack");
+    detail::require_same_device(ins, "stack");
 
-    // Implement stacking by creating a new dimension at stack_bdidx
-    // First verify all tensors have the same shape
     const auto& first = ins[0].get().backend;
     const auto& first_shape = first.shape();
-    for (size_t i = 1; i < ins.size(); ++i) {
-      if (ins[i].get().backend.shape() != first_shape) {
-        throw std::invalid_argument("All tensors must have the same shape for stacking");
-      }
+    if (stack_bdidx > first_shape.size()) {
+      throw std::invalid_argument("stack: bond index " + std::to_string(stack_bdidx)
+                                  + " exceeds tensor order " + std::to_string(first_shape.size()));
     }
 
     // Create new shape with additional dimension for stacking
@@ -1744,7 +1754,7 @@ namespace tcapi {
       new_shape.push_back(first_shape[i]);
     }
     // Handle case where stack_bdidx is at the end
-    if (static_cast<size_t>(stack_bdidx) >= first_shape.size()) {
+    if (stack_bdidx == first_shape.size()) {
       new_shape.push_back(ins.size());
     }
 
