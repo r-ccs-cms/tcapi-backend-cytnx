@@ -50,6 +50,120 @@ TEST_CASE("TCAPI Trace Operations" * doctest::skip()) {
   tcapi::destroy_context(ctx);
 }
 
+TEST_CASE("TCAPI trace - pairs with larger axis first") {
+  using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
+  tcapi::context_handle_t<Ten> ctx;
+  tcapi::create_context(ctx);
+
+  SUBCASE("Second-order tensor traced with {1, 0}, in-place and out-of-place") {
+    auto matrix = tcapi::zeros<Ten>(ctx, {3, 3});
+    for (std::size_t i = 0; i < 3; ++i) {
+      for (std::size_t j = 0; j < 3; ++j) {
+        tcapi::set_elem<Ten>(ctx, matrix, {i, j}, static_cast<double>(10 * i + j + 1));
+      }
+    }
+
+    Ten out;
+    tcapi::trace<Ten>(ctx, matrix, {{1, 0}}, out);
+    CHECK(tcapi::order(ctx, out) == 0);
+    CHECK(tcapi::get_elem<Ten>(ctx, out, {}) == doctest::Approx(36.0));
+    CHECK(tcapi::shape(ctx, matrix) == tcapi::shape_t<Ten>{3, 3});
+
+    tcapi::trace<Ten>(ctx, matrix, {{1, 0}});
+    CHECK(tcapi::order(ctx, matrix) == 0);
+    CHECK(tcapi::get_elem<Ten>(ctx, matrix, {}) == doctest::Approx(36.0));
+  }
+
+  SUBCASE("Third-order tensor traced with a reversed pair") {
+    auto t = tcapi::zeros<Ten>(ctx, {2, 3, 2});
+    const auto val = [](std::size_t i, std::size_t j, std::size_t k) {
+      return static_cast<double>(100 * i + 10 * j + k + 1);
+    };
+    for (std::size_t i = 0; i < 2; ++i) {
+      for (std::size_t j = 0; j < 3; ++j) {
+        for (std::size_t k = 0; k < 2; ++k) {
+          tcapi::set_elem<Ten>(ctx, t, {i, j, k}, val(i, j, k));
+        }
+      }
+    }
+
+    Ten out;
+    tcapi::trace<Ten>(ctx, t, {{2, 0}}, out);
+    REQUIRE(tcapi::shape(ctx, out) == tcapi::shape_t<Ten>{3});
+    for (std::size_t j = 0; j < 3; ++j) {
+      CHECK(tcapi::get_elem<Ten>(ctx, out, {j}) == doctest::Approx(val(0, j, 0) + val(1, j, 1)));
+    }
+
+    tcapi::trace<Ten>(ctx, t, {{2, 0}});
+    REQUIRE(tcapi::shape(ctx, t) == tcapi::shape_t<Ten>{3});
+    for (std::size_t j = 0; j < 3; ++j) {
+      CHECK(tcapi::get_elem<Ten>(ctx, t, {j}) == doctest::Approx(val(0, j, 0) + val(1, j, 1)));
+    }
+
+    auto u = tcapi::zeros<Ten>(ctx, {2, 2, 3});
+    for (std::size_t i = 0; i < 2; ++i) {
+      for (std::size_t j = 0; j < 2; ++j) {
+        for (std::size_t k = 0; k < 3; ++k) {
+          tcapi::set_elem<Ten>(ctx, u, {i, j, k}, val(i, j, k));
+        }
+      }
+    }
+    tcapi::trace<Ten>(ctx, u, {{1, 0}});
+    REQUIRE(tcapi::shape(ctx, u) == tcapi::shape_t<Ten>{3});
+    for (std::size_t k = 0; k < 3; ++k) {
+      CHECK(tcapi::get_elem<Ten>(ctx, u, {k}) == doctest::Approx(val(0, 0, k) + val(1, 1, k)));
+    }
+  }
+
+  SUBCASE("Fourth-order tensor traced with multiple reversed pairs") {
+    auto t = tcapi::zeros<Ten>(ctx, {2, 3, 2, 3});
+    const auto val = [](std::size_t i, std::size_t j, std::size_t k, std::size_t l) {
+      return static_cast<double>(1000 * i + 100 * j + 10 * k + l + 1);
+    };
+    double expected = 0.0;
+    for (std::size_t i = 0; i < 2; ++i) {
+      for (std::size_t j = 0; j < 3; ++j) {
+        for (std::size_t k = 0; k < 2; ++k) {
+          for (std::size_t l = 0; l < 3; ++l) {
+            const double v = val(i, j, k, l);
+            tcapi::set_elem<Ten>(ctx, t, {i, j, k, l}, v);
+            if (i == k && j == l) {
+              expected += v;
+            }
+          }
+        }
+      }
+    }
+
+    Ten out;
+    tcapi::trace<Ten>(ctx, t, {{2, 0}, {3, 1}}, out);
+    CHECK(tcapi::order(ctx, out) == 0);
+    CHECK(tcapi::get_elem<Ten>(ctx, out, {}) == doctest::Approx(expected));
+
+    tcapi::trace<Ten>(ctx, t, {{2, 0}, {3, 1}});
+    CHECK(tcapi::order(ctx, t) == 0);
+    CHECK(tcapi::get_elem<Ten>(ctx, t, {}) == doctest::Approx(expected));
+  }
+
+  SUBCASE("Axis mapping stays accurate after a reversed pair removes an interior axis") {
+    // After {3, 1} traces axes 1 and 3, a later pair naming axis 3 again must be rejected. Were the
+    // wrong entry erased, axis 3 would stay mapped and the pair would trace axis 4 instead.
+    auto t = tcapi::zeros<Ten>(ctx, {2, 2, 2, 2, 2});
+    CHECK_THROWS_WITH_AS(tcapi::trace<Ten>(ctx, t, {{3, 1}, {2, 3}}),
+                         "trace: axis index not found in mapping", std::invalid_argument);
+    CHECK_THROWS_WITH_AS(tcapi::trace<Ten>(ctx, t, {{3, 1}, {3, 0}}),
+                         "trace: axis index not found in mapping", std::invalid_argument);
+  }
+
+  SUBCASE("Tracing an axis with itself is rejected") {
+    auto t = tcapi::zeros<Ten>(ctx, {2, 2});
+    CHECK_THROWS_WITH_AS(tcapi::trace<Ten>(ctx, t, {{1, 1}}),
+                         "trace: cannot trace an axis with itself", std::invalid_argument);
+  }
+
+  tcapi::destroy_context(ctx);
+}
+
 TEST_CASE("TCAPI Contract - duplicate label validation") {
   tcapi::context_handle_t<tcapi::CytnxTensor<cytnx::cytnx_complex128>> ctx;
   tcapi::create_context(ctx);
