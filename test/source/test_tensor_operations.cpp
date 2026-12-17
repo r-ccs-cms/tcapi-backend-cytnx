@@ -1,6 +1,7 @@
 #include <doctest/doctest.h>
 #include <tcapi/tcapi.h>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cytnx.hpp>
@@ -40,6 +41,30 @@ namespace {
     return what + ": input " + std::to_string(i) + " is a default-constructed tensor";
   }
 
+  // Returns a tensor of shape `shape` holding value_at(coors) at every coordinate coors.
+  template <typename TenT, typename ValueAt> TenT tensor_from(tcapi::context_handle_t<TenT>& ctx,
+                                                              const tcapi::shape_t<TenT>& shape,
+                                                              ValueAt value_at) {
+    TenT t = tcapi::zeros<TenT>(ctx, shape);
+    tcapi::for_each_with_coors(ctx, t, [&](auto& elem, const tcapi::elem_coors_t<TenT>& coors) {
+      elem = static_cast<tcapi::elem_t<TenT>>(value_at(coors));
+    });
+    return t;
+  }
+
+  // Traces `in` over `pairs` out of place, checking that `in` keeps its shape, then in place, and
+  // returns the two results in that order.
+  template <typename TenT>
+  std::array<TenT, 2> traced_both_ways(tcapi::context_handle_t<TenT>& ctx, TenT in,
+                                       const tcapi::bond_idx_pairs_t<TenT>& pairs) {
+    const auto shape = tcapi::shape(ctx, in);
+    TenT out;
+    tcapi::trace<TenT>(ctx, in, pairs, out);
+    CHECK(tcapi::shape(ctx, in) == shape);
+    tcapi::trace<TenT>(ctx, in, pairs);
+    return {std::move(out), std::move(in)};
+  }
+
 }  // namespace
 
 // FIXME: Trace operations cause AddressSanitizer container-overflow in Cytnx internal code
@@ -64,6 +89,94 @@ TEST_CASE("TCAPI Trace Operations" * doctest::skip()) {
 
     CHECK(tcapi::order(ctx, matrix) == 0);
     CHECK(std::abs(tcapi::real(tcapi::get_elem(ctx, matrix, {})) - 9.0) < 1e-10);
+  }
+
+  tcapi::destroy_context(ctx);
+}
+
+TEST_CASE("TCAPI trace - axis pairs") {
+  using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
+  using Pairs = tcapi::bond_idx_pairs_t<Ten>;
+  tcapi::context_handle_t<Ten> ctx;
+  tcapi::create_context(ctx);
+
+  SUBCASE("Second-order tensor") {
+    const auto value_at
+        = [](std::size_t i, std::size_t j) { return static_cast<double>(10 * i + j + 1); };
+    for (const auto& pairs : {Pairs{{1, 0}}, Pairs{{0, 1}}}) {
+      CAPTURE(pairs[0].first);
+      for (const Ten& result :
+           traced_both_ways<Ten>(ctx, matrix_from<Ten>(ctx, 3, 3, value_at), pairs)) {
+        CHECK(tcapi::order(ctx, result) == 0);
+        CHECK(tcapi::get_elem<Ten>(ctx, result, {}) == doctest::Approx(36.0));
+      }
+    }
+  }
+
+  SUBCASE("Third-order tensor") {
+    const auto value_at = [](const tcapi::elem_coors_t<Ten>& c) {
+      return static_cast<double>(100 * c[0] + 10 * c[1] + c[2] + 1);
+    };
+
+    // Axes 0 and 2 traced, leaving the middle axis.
+    for (const auto& pairs : {Pairs{{2, 0}}, Pairs{{0, 2}}}) {
+      CAPTURE(pairs[0].first);
+      for (const Ten& result :
+           traced_both_ways<Ten>(ctx, tensor_from<Ten>(ctx, {2, 3, 2}, value_at), pairs)) {
+        REQUIRE(tcapi::shape(ctx, result) == tcapi::shape_t<Ten>{3});
+        for (std::size_t j = 0; j < 3; ++j) {
+          CHECK(tcapi::get_elem<Ten>(ctx, result, {j})
+                == doctest::Approx(value_at({0, j, 0}) + value_at({1, j, 1})));
+        }
+      }
+    }
+
+    // Axes 0 and 1 traced, leaving the last axis.
+    for (const auto& pairs : {Pairs{{1, 0}}, Pairs{{0, 1}}}) {
+      CAPTURE(pairs[0].first);
+      for (const Ten& result :
+           traced_both_ways<Ten>(ctx, tensor_from<Ten>(ctx, {2, 2, 3}, value_at), pairs)) {
+        REQUIRE(tcapi::shape(ctx, result) == tcapi::shape_t<Ten>{3});
+        for (std::size_t k = 0; k < 3; ++k) {
+          CHECK(tcapi::get_elem<Ten>(ctx, result, {k})
+                == doctest::Approx(value_at({0, 0, k}) + value_at({1, 1, k})));
+        }
+      }
+    }
+  }
+
+  SUBCASE("Fourth-order tensor traced with two pairs") {
+    const auto value_at = [](const tcapi::elem_coors_t<Ten>& c) {
+      return static_cast<double>(1000 * c[0] + 100 * c[1] + 10 * c[2] + c[3] + 1);
+    };
+    double expected = 0.0;
+    for (std::size_t i = 0; i < 2; ++i) {
+      for (std::size_t j = 0; j < 3; ++j) expected += value_at({i, j, i, j});
+    }
+
+    for (const auto& pairs : {Pairs{{2, 0}, {3, 1}}, Pairs{{0, 2}, {1, 3}}}) {
+      CAPTURE(pairs[0].first);
+      for (const Ten& result :
+           traced_both_ways<Ten>(ctx, tensor_from<Ten>(ctx, {2, 3, 2, 3}, value_at), pairs)) {
+        CHECK(tcapi::order(ctx, result) == 0);
+        CHECK(tcapi::get_elem<Ten>(ctx, result, {}) == doctest::Approx(expected));
+      }
+    }
+  }
+
+  SUBCASE("Axis mapping stays accurate after a reversed pair removes an interior axis") {
+    // Both pairs name axis 3, so whichever runs first traces it and the other must be rejected.
+    // Both also name their larger axis first, so were the wrong entry erased after the first,
+    // axis 3 would stay mapped and the second pair would trace axis 4 instead.
+    auto t = tcapi::zeros<Ten>(ctx, {2, 2, 2, 2, 2, 2});
+    CHECK_THROWS_WITH_AS(tcapi::trace<Ten>(ctx, t, {{3, 1}, {3, 0}}),
+                         "trace: axis index not found in mapping", std::invalid_argument);
+  }
+
+  SUBCASE("Tracing an axis with itself is rejected") {
+    auto t = tcapi::zeros<Ten>(ctx, {2, 2});
+    CHECK_THROWS_WITH_AS(tcapi::trace<Ten>(ctx, t, {{1, 1}}),
+                         "trace: cannot trace an axis with itself", std::invalid_argument);
   }
 
   tcapi::destroy_context(ctx);
