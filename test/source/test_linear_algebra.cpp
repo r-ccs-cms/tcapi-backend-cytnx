@@ -2,6 +2,7 @@
 #include <tcapi/tcapi.h>
 
 #include <cmath>
+#include <complex>
 #include <cytnx.hpp>
 #include <type_traits>
 #include <utility>
@@ -52,8 +53,8 @@ TEST_CASE("TCAPI Matrix exponential - complex64 dtype preservation") {
   // Verify dtype is preserved (Cytnx-specific check)
   CHECK(exp_h_f.backend.dtype() == cytnx::Type.ComplexFloat);
 
-  // exp(A) is the rotation [[cos 1, sin 1], [-sin 1, cos 1]]. Every entry is compared at a
-  // float32 tolerance, because a wrong result can still have a column norm close to 1.
+  // exp(anti_herm_f) is the rotation [[cos 1, sin 1], [-sin 1, cos 1]]. Every entry is
+  // compared at a float32 tolerance.
   constexpr float tol = 1e-5f;
   const float c = std::cos(1.0f);
   const float s = std::sin(1.0f);
