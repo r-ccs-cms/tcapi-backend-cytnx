@@ -122,6 +122,37 @@ TEST_CASE("TCAPI linear_combine - inputs on different devices") {
   tcapi::destroy_context(gpu_ctx);
 }
 
+TEST_CASE("TCAPI stack and concatenate - inputs on different devices") {
+  if (skip_without_gpu()) return;
+
+  using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
+  // A default-constructed handle targets the CPU; create_context without a GPU id would pick
+  // GPU 0 here, because this test runs only where a GPU exists.
+  tcapi::context_handle_t<Ten> cpu_ctx;
+  tcapi::context_handle_t<Ten> gpu_ctx;
+  tcapi::create_context(gpu_ctx, 0);  // GPU 0
+
+  auto on_cpu = tcapi::zeros<Ten>(cpu_ctx, {2, 3});
+  auto on_gpu = tcapi::zeros<Ten>(gpu_ctx, {2, 3});
+  const tcapi::List<tcapi::CRef<Ten>> gpu_first = {std::cref(on_gpu), std::cref(on_cpu)};
+  const tcapi::List<tcapi::CRef<Ten>> cpu_first = {std::cref(on_cpu), std::cref(on_gpu)};
+  REQUIRE(on_cpu.backend.device() == cytnx::Device.cpu);
+  REQUIRE(on_gpu.backend.device() == cytnx::Device.cuda);
+
+  for (const auto* ins : {&gpu_first, &cpu_first}) {
+    CHECK_THROWS_AS(tcapi::stack<Ten>(gpu_ctx, *ins, 0), std::invalid_argument);
+    CHECK_THROWS_AS(tcapi::concatenate<Ten>(gpu_ctx, *ins, 0), std::invalid_argument);
+  }
+  // The message names the input on the other device.
+  CHECK_THROWS_WITH_AS(tcapi::stack<Ten>(gpu_ctx, gpu_first, 0),
+                       "stack: input 1 is on a device other than input 0's", std::invalid_argument);
+  CHECK_THROWS_WITH_AS(tcapi::concatenate<Ten>(gpu_ctx, gpu_first, 0),
+                       "concatenate: input 1 is on a device other than input 0's",
+                       std::invalid_argument);
+
+  tcapi::destroy_context(gpu_ctx);
+}
+
 TEST_CASE("TCAPI linear_combine - accumulation on a GPU") {
   if (skip_without_gpu()) return;
 
