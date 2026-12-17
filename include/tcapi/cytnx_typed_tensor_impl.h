@@ -1484,10 +1484,11 @@ namespace tcapi {
   // Tensor Manipulation functions - independent implementations needed
 
   // expand helper function
-  namespace {
-    void copy_original_data_recursive(const cytnx::Tensor& src, cytnx::Tensor& dst, std::size_t dim,
-                                      std::vector<cytnx::cytnx_uint64> current_coords,
-                                      const std::vector<cytnx::cytnx_uint64>& original_shape) {
+  namespace detail {
+    inline void copy_original_data_recursive(
+        const cytnx::Tensor& src, cytnx::Tensor& dst, std::size_t dim,
+        std::vector<cytnx::cytnx_uint64> current_coords,
+        const std::vector<cytnx::cytnx_uint64>& original_shape) {
       if (dim == original_shape.size()) {
         // Base case: copy element
         auto src_elem = src.at(current_coords);
@@ -1502,11 +1503,14 @@ namespace tcapi {
       }
     }
 
-  }  // anonymous namespace
+  }  // namespace detail
 
   template <typename TenT>
   void expand(context_handle_t<TenT>& ctx, TenT& inout,
               const Map<bond_idx_t<TenT>, bond_dim_t<TenT>>& bond_idx_increment_map) {
+    // A default-constructed tensor holds Cytnx dtype Void, which crashes cytnx::zeros.
+    detail::require_initialized<TenT>({std::cref(inout)}, "expand");
+
     auto original_shape = inout.backend.shape();
     std::vector<cytnx::cytnx_uint64> new_shape(original_shape.begin(), original_shape.end());
 
@@ -1523,7 +1527,7 @@ namespace tcapi {
 
     // Copy original data to the beginning of each expanded dimension
     auto original_coords = original_shape;
-    copy_original_data_recursive(inout.backend, expanded, 0, {}, original_coords);
+    detail::copy_original_data_recursive(inout.backend, expanded, 0, {}, original_coords);
 
     inout.backend = std::move(expanded);
   }
@@ -1558,6 +1562,7 @@ namespace tcapi {
   template <typename TenT>
   void shrink(context_handle_t<TenT>& ctx, TenT& inout,
               const bond_idx_elem_coor_pair_map<TenT>& bd_idx_el_coor_pair_map) {
+    detail::require_initialized<TenT>({std::cref(inout)}, "shrink");
     auto original_shape = inout.backend.shape();
 
     // Build coordinate pairs list from the map
@@ -1591,6 +1596,7 @@ namespace tcapi {
   template <typename TenT>
   void extract_sub(context_handle_t<TenT>& ctx, TenT& inout,
                    const List<Pair<elem_coor_t<TenT>, elem_coor_t<TenT>>>& coor_pairs) {
+    detail::require_initialized<TenT>({std::cref(inout)}, "extract_sub");
     auto original_shape = inout.backend.shape();
 
     if (coor_pairs.size() != original_shape.size()) {
@@ -1624,6 +1630,7 @@ namespace tcapi {
   // replace_sub
   template <typename TenT> void replace_sub(context_handle_t<TenT>& ctx, TenT& inout,
                                             const TenT& sub, const elem_coors_t<TenT>& begin_pt) {
+    detail::require_initialized<TenT>({std::cref(inout), std::cref(sub)}, "replace_sub");
     auto main_shape = inout.backend.shape();
     auto sub_shape = sub.backend.shape();
 
@@ -1654,6 +1661,8 @@ namespace tcapi {
   template <typename TenT> void replace_sub(context_handle_t<TenT>& ctx, const TenT& in,
                                             const TenT& sub, const elem_coors_t<TenT>& begin_pt,
                                             TenT& out) {
+    // Checked before out is overwritten, so a default-constructed input leaves out unchanged.
+    detail::require_initialized<TenT>({std::cref(in), std::cref(sub)}, "replace_sub");
     out.backend = in.backend.clone();
     replace_sub(ctx, out, sub, begin_pt);
   }

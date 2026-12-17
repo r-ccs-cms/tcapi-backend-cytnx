@@ -682,7 +682,8 @@ TEST_CASE("TCAPI Concatenate Operations") {
 
 // An out-of-place expand, shrink or extract_sub must leave `in` as it was and must not make `out`
 // share `in`'s storage, whether it succeeds or rejects its arguments, or a later in-place write to
-// `out` would change `in`. What `out` holds after an error is otherwise unspecified.
+// `out` would change `in`. What `out` holds after an error is otherwise unspecified, except after
+// the rejection of a default-constructed `in`, which the next test case pins.
 TEST_CASE("TCAPI out-of-place expand, shrink and extract_sub do not make out share in") {
   using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
   tcapi::context_handle_t<Ten> ctx;
@@ -731,6 +732,116 @@ TEST_CASE("TCAPI out-of-place expand, shrink and extract_sub do not make out sha
   each_coor([&](std::size_t i, std::size_t j) {
     CHECK(tcapi::get_elem<Ten>(ctx, in, {i, j}) == in_value(i, j));
   });
+
+  tcapi::destroy_context(ctx);
+}
+
+// A default-constructed tensor holds Cytnx dtype Void rather than an element array. Each of these
+// entries must reject it with std::invalid_argument naming the entry and the input, whatever its
+// other arguments, before validating them or reading the input's shape or elements, and its
+// out-of-place overload must leave out unchanged. A zeroth-order tensor, whose shape is also empty,
+// must still be accepted.
+TEST_CASE("TCAPI expand, shrink, extract_sub and replace_sub reject a default-constructed input") {
+  using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
+  tcapi::context_handle_t<Ten> ctx;
+  tcapi::create_context(ctx);
+
+  auto out = tcapi::fill<Ten>(ctx, {2}, 7.0);
+  auto check_out_unchanged = [&] {
+    REQUIRE(tcapi::shape(ctx, out) == tcapi::shape_t<Ten>{2});
+    CHECK(tcapi::get_elem<Ten>(ctx, out, {0}) == 7.0);
+    CHECK(tcapi::get_elem<Ten>(ctx, out, {1}) == 7.0);
+  };
+
+  SUBCASE("expand") {
+    Ten t;
+    const char* msg = "expand: input 0 is a default-constructed tensor";
+    CHECK_THROWS_WITH_AS(tcapi::expand<Ten>(ctx, t, {}), msg, std::invalid_argument);
+    CHECK_THROWS_WITH_AS(tcapi::expand<Ten>(ctx, t, {{0, 1}}), msg, std::invalid_argument);
+    CHECK(t.backend.is_void());
+
+    CHECK_THROWS_WITH_AS(tcapi::expand<Ten>(ctx, t, {}, out), msg, std::invalid_argument);
+    check_out_unchanged();
+    CHECK_THROWS_WITH_AS(tcapi::expand<Ten>(ctx, t, {{0, 1}}, out), msg, std::invalid_argument);
+    check_out_unchanged();
+    CHECK(t.backend.is_void());
+  }
+
+  SUBCASE("shrink") {
+    Ten t;
+    const char* msg = "shrink: input 0 is a default-constructed tensor";
+    CHECK_THROWS_WITH_AS(tcapi::shrink<Ten>(ctx, t, {}), msg, std::invalid_argument);
+    CHECK_THROWS_WITH_AS(tcapi::shrink<Ten>(ctx, t, {{0, {0, 1}}}), msg, std::invalid_argument);
+    CHECK(t.backend.is_void());
+
+    CHECK_THROWS_WITH_AS(tcapi::shrink<Ten>(ctx, t, {}, out), msg, std::invalid_argument);
+    check_out_unchanged();
+    CHECK_THROWS_WITH_AS(tcapi::shrink<Ten>(ctx, t, {{0, {0, 1}}}, out), msg,
+                         std::invalid_argument);
+    check_out_unchanged();
+    CHECK(t.backend.is_void());
+  }
+
+  SUBCASE("extract_sub") {
+    Ten t;
+    const char* msg = "extract_sub: input 0 is a default-constructed tensor";
+    CHECK_THROWS_WITH_AS(tcapi::extract_sub<Ten>(ctx, t, {}), msg, std::invalid_argument);
+    CHECK_THROWS_WITH_AS(tcapi::extract_sub<Ten>(ctx, t, {{0, 1}}), msg, std::invalid_argument);
+    CHECK(t.backend.is_void());
+
+    CHECK_THROWS_WITH_AS(tcapi::extract_sub<Ten>(ctx, t, {}, out), msg, std::invalid_argument);
+    check_out_unchanged();
+    CHECK_THROWS_WITH_AS(tcapi::extract_sub<Ten>(ctx, t, {{0, 1}}, out), msg,
+                         std::invalid_argument);
+    check_out_unchanged();
+    CHECK(t.backend.is_void());
+  }
+
+  SUBCASE("replace_sub") {
+    Ten t;
+    auto s = tcapi::fill<Ten>(ctx, {}, 3.5);
+    const char* msg0 = "replace_sub: input 0 is a default-constructed tensor";
+    const char* msg1 = "replace_sub: input 1 is a default-constructed tensor";
+
+    CHECK_THROWS_WITH_AS(tcapi::replace_sub<Ten>(ctx, t, s, {}), msg0, std::invalid_argument);
+    CHECK_THROWS_WITH_AS(tcapi::replace_sub<Ten>(ctx, t, s, {0}), msg0, std::invalid_argument);
+    CHECK(t.backend.is_void());
+    CHECK_THROWS_WITH_AS(tcapi::replace_sub<Ten>(ctx, s, t, {}), msg1, std::invalid_argument);
+    CHECK_THROWS_WITH_AS(tcapi::replace_sub<Ten>(ctx, s, t, {0}), msg1, std::invalid_argument);
+    CHECK(tcapi::get_elem<Ten>(ctx, s, {}) == 3.5);
+
+    CHECK_THROWS_WITH_AS(tcapi::replace_sub<Ten>(ctx, t, s, {}, out), msg0, std::invalid_argument);
+    check_out_unchanged();
+    CHECK_THROWS_WITH_AS(tcapi::replace_sub<Ten>(ctx, s, t, {}, out), msg1, std::invalid_argument);
+    check_out_unchanged();
+  }
+
+  SUBCASE("A zeroth-order tensor is still accepted") {
+    auto s = tcapi::fill<Ten>(ctx, {}, 3.5);
+    Ten r;
+
+    tcapi::expand<Ten>(ctx, s, {}, r);
+    CHECK(tcapi::shape(ctx, r).empty());
+    CHECK_FALSE(r.backend.same_data(s.backend));
+    CHECK(tcapi::get_elem<Ten>(ctx, r, {}) == 3.5);
+    CHECK_THROWS_AS(tcapi::expand<Ten>(ctx, s, {{0, 1}}), std::invalid_argument);
+
+    tcapi::expand<Ten>(ctx, s, {});
+    tcapi::shrink<Ten>(ctx, s, {});
+    tcapi::extract_sub<Ten>(ctx, s, {});
+    CHECK(tcapi::shape(ctx, s).empty());
+    CHECK(tcapi::get_elem<Ten>(ctx, s, {}) == 3.5);
+
+    auto v = tcapi::fill<Ten>(ctx, {}, 1.25);
+    tcapi::replace_sub<Ten>(ctx, s, v, {}, r);
+    CHECK(tcapi::shape(ctx, r).empty());
+    CHECK(tcapi::get_elem<Ten>(ctx, r, {}) == 1.25);
+    CHECK(tcapi::get_elem<Ten>(ctx, s, {}) == 3.5);
+
+    tcapi::replace_sub<Ten>(ctx, s, v, {});
+    CHECK(tcapi::shape(ctx, s).empty());
+    CHECK(tcapi::get_elem<Ten>(ctx, s, {}) == 1.25);
+  }
 
   tcapi::destroy_context(ctx);
 }
