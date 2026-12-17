@@ -1476,10 +1476,11 @@ namespace tcapi {
   // Tensor Manipulation functions - independent implementations needed
 
   // expand helper function
-  namespace {
-    void copy_original_data_recursive(const cytnx::Tensor& src, cytnx::Tensor& dst, std::size_t dim,
-                                      std::vector<cytnx::cytnx_uint64> current_coords,
-                                      const std::vector<cytnx::cytnx_uint64>& original_shape) {
+  namespace detail {
+    inline void copy_original_data_recursive(
+        const cytnx::Tensor& src, cytnx::Tensor& dst, std::size_t dim,
+        std::vector<cytnx::cytnx_uint64> current_coords,
+        const std::vector<cytnx::cytnx_uint64>& original_shape) {
       if (dim == original_shape.size()) {
         // Base case: copy element
         auto src_elem = src.at(current_coords);
@@ -1494,11 +1495,16 @@ namespace tcapi {
       }
     }
 
-  }  // anonymous namespace
+  }  // namespace detail
 
   template <typename TenT>
   void expand(context_handle_t<TenT>& ctx, TenT& inout,
               const Map<bond_idx_t<TenT>, bond_dim_t<TenT>>& bond_idx_increment_map) {
+    // A default-constructed tensor holds Cytnx dtype Void, which crashes cytnx::zeros.
+    if (inout.backend.is_void()) {
+      throw std::invalid_argument("expand: input is a default-constructed tensor");
+    }
+
     auto original_shape = inout.backend.shape();
     std::vector<cytnx::cytnx_uint64> new_shape(original_shape.begin(), original_shape.end());
 
@@ -1515,7 +1521,7 @@ namespace tcapi {
 
     // Copy original data to the beginning of each expanded dimension
     auto original_coords = original_shape;
-    copy_original_data_recursive(inout.backend, expanded, 0, {}, original_coords);
+    detail::copy_original_data_recursive(inout.backend, expanded, 0, {}, original_coords);
 
     inout.backend = std::move(expanded);
   }

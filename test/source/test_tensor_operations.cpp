@@ -512,3 +512,61 @@ TEST_CASE("TCAPI out-of-place expand, shrink and extract_sub do not make out sha
 
   tcapi::destroy_context(ctx);
 }
+
+// A default-constructed tensor holds Cytnx dtype Void rather than an element array, so expand must
+// reject it instead of passing Void to Cytnx, while still accepting a zeroth-order tensor whose
+// shape is also empty.
+TEST_CASE("TCAPI expand rejects a default-constructed input") {
+  using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
+  tcapi::context_handle_t<Ten> ctx;
+  tcapi::create_context(ctx);
+
+  SUBCASE("In-place expand rejects a default-constructed tensor") {
+    Ten t;
+    CHECK_THROWS_WITH_AS(tcapi::expand<Ten>(ctx, t, {}),
+                         "expand: input is a default-constructed tensor", std::invalid_argument);
+    CHECK(t.backend.is_void());
+
+    CHECK_THROWS_WITH_AS(tcapi::expand<Ten>(ctx, t, {{0, 1}}),
+                         "expand: input is a default-constructed tensor", std::invalid_argument);
+    CHECK(t.backend.is_void());
+  }
+
+  SUBCASE("Out-of-place expand rejects a default-constructed tensor without changing out") {
+    Ten in;
+    auto out = tcapi::fill<Ten>(ctx, {2}, 7.0);
+
+    CHECK_THROWS_WITH_AS(tcapi::expand<Ten>(ctx, in, {}, out),
+                         "expand: input is a default-constructed tensor", std::invalid_argument);
+    CHECK(in.backend.is_void());
+    REQUIRE(tcapi::shape(ctx, out) == tcapi::shape_t<Ten>{2});
+    CHECK(tcapi::get_elem<Ten>(ctx, out, {0}) == 7.0);
+    CHECK(tcapi::get_elem<Ten>(ctx, out, {1}) == 7.0);
+
+    CHECK_THROWS_WITH_AS(tcapi::expand<Ten>(ctx, in, {{0, 1}}, out),
+                         "expand: input is a default-constructed tensor", std::invalid_argument);
+    REQUIRE(tcapi::shape(ctx, out) == tcapi::shape_t<Ten>{2});
+    CHECK(tcapi::get_elem<Ten>(ctx, out, {0}) == 7.0);
+    CHECK(tcapi::get_elem<Ten>(ctx, out, {1}) == 7.0);
+  }
+
+  SUBCASE("A zeroth-order tensor still expands with an empty map") {
+    auto s = tcapi::fill<Ten>(ctx, {}, 3.5);
+    Ten out;
+
+    tcapi::expand<Ten>(ctx, s, {}, out);
+    CHECK(tcapi::shape(ctx, out).empty());
+    CHECK_FALSE(out.backend.is_void());
+    CHECK_FALSE(out.backend.same_data(s.backend));
+    CHECK(tcapi::get_elem<Ten>(ctx, out, {}) == 3.5);
+
+    tcapi::expand<Ten>(ctx, s, {});
+    CHECK(tcapi::shape(ctx, s).empty());
+    CHECK_FALSE(s.backend.is_void());
+    CHECK(tcapi::get_elem<Ten>(ctx, s, {}) == 3.5);
+
+    CHECK_THROWS_AS(tcapi::expand<Ten>(ctx, s, {{0, 1}}), std::invalid_argument);
+  }
+
+  tcapi::destroy_context(ctx);
+}
