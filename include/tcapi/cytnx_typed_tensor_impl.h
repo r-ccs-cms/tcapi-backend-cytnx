@@ -87,9 +87,9 @@ namespace tcapi {
     }
 
     /// Throws std::invalid_argument when some input of `ins` has a shape other
-    /// than the first input's. Cytnx's addition broadcasts a one-element
-    /// operand against any shape, so without this some inputs of different
-    /// shapes would be summed instead of rejected.
+    /// than the first input's. In linear_combine, Cytnx's addition broadcasts a
+    /// one-element operand against any shape, so without this some inputs of
+    /// different shapes would be summed instead of rejected.
     template <typename TenT>
     void require_same_shape(const List<CRef<TenT>>& ins, const char* what) {
       if (ins.empty()) {
@@ -107,10 +107,10 @@ namespace tcapi {
     }
 
     /// Throws std::invalid_argument when some input of `ins` is on a device
-    /// other than the first input's. Some of Cytnx's additions accept a
-    /// one-element operand on the CPU beside a tensor on another device, so
-    /// without this such inputs would be summed at some positions and rejected
-    /// at others.
+    /// other than the first input's. In linear_combine, some of Cytnx's
+    /// additions accept a one-element operand on the CPU beside a tensor on
+    /// another device, so without this such inputs would be summed at some
+    /// positions and rejected at others.
     template <typename TenT>
     void require_same_device(const List<CRef<TenT>>& ins, const char* what) {
       if (ins.empty()) {
@@ -1667,7 +1667,9 @@ namespace tcapi {
     auto first_shape = first.shape();
 
     if (concat_bdidx >= first_shape.size()) {
-      throw std::invalid_argument("axis exceeds tensor rank");
+      throw std::invalid_argument("concatenate: bond index " + std::to_string(concat_bdidx)
+                                  + " is not less than tensor order "
+                                  + std::to_string(first_shape.size()));
     }
 
     // Check all tensors have compatible shapes

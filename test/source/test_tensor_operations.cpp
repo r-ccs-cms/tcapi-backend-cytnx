@@ -7,6 +7,7 @@
 #include <functional>
 #include <initializer_list>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -19,6 +20,24 @@ namespace {
     for (std::size_t i = 0; i < 2; ++i) {
       for (std::size_t j = 0; j < 3; ++j) f(i, j);
     }
+  }
+
+  // Calls check(ins, i) for input lists holding a default-constructed tensor alone, beside
+  // another, and before and after `a`; i is the position of the first default-constructed input,
+  // which the error must name.
+  template <typename Ten, typename Check>
+  void for_default_constructed_inputs(const Ten& a, Check check) {
+    Ten v;
+    Ten w;
+    check(tcapi::List<tcapi::CRef<Ten>>{std::cref(v)}, 0);
+    check(tcapi::List<tcapi::CRef<Ten>>{std::cref(v), std::cref(w)}, 0);
+    check(tcapi::List<tcapi::CRef<Ten>>{std::cref(v), std::cref(a)}, 0);
+    check(tcapi::List<tcapi::CRef<Ten>>{std::cref(a), std::cref(v)}, 1);
+  }
+
+  // The message of the error `what` throws when input i is default-constructed.
+  std::string default_constructed_message(const std::string& what, std::size_t i) {
+    return what + ": input " + std::to_string(i) + " is a default-constructed tensor";
   }
 
 }  // namespace
@@ -346,18 +365,15 @@ TEST_CASE_TEMPLATE("TCAPI linear_combine - accumulation into an owned buffer", T
   }
 
   SUBCASE("Default-constructed inputs") {
-    Ten v;
-    Ten w;
-    auto a = ramp(1.0);
-    // A default-constructed input is rejected wherever it appears, alone included.
-    rejects_inputs({std::cref(v)});
-    rejects_inputs({std::cref(v), std::cref(w)});
-    rejects_inputs({std::cref(v), std::cref(a)});
-    rejects_inputs({std::cref(a), std::cref(v)});
-    // The message names the input.
-    CHECK_THROWS_WITH_AS(tcapi::linear_combine<Ten>(ctx, {std::cref(a), std::cref(v)}),
-                         "linear_combine: input 1 is a default-constructed tensor",
-                         std::invalid_argument);
+    // A default-constructed input is rejected wherever it appears, alone included, and the
+    // message names the input.
+    for_default_constructed_inputs(
+        ramp(1.0), [&](const tcapi::List<tcapi::CRef<Ten>>& ins, std::size_t i) {
+          rejects_inputs(ins);
+          const auto message = default_constructed_message("linear_combine", i);
+          CHECK_THROWS_WITH_AS(tcapi::linear_combine<Ten>(ctx, ins), message.c_str(),
+                               std::invalid_argument);
+        });
   }
 
   tcapi::destroy_context(ctx);
@@ -482,23 +498,14 @@ TEST_CASE("TCAPI Stack Operations") {
   }
 
   SUBCASE("Error handling: default-constructed inputs") {
-    Ten v;
-    Ten w;
-    auto a = tcapi::zeros<Ten>(ctx, {2, 3});
-    auto z = tcapi::zeros<Ten>(ctx, {});
-
-    CHECK_THROWS_WITH_AS(tcapi::stack<Ten>(ctx, {std::cref(v)}, 0),
-                         "stack: input 0 is a default-constructed tensor", std::invalid_argument);
-    CHECK_THROWS_WITH_AS(tcapi::stack<Ten>(ctx, {std::cref(v), std::cref(w)}, 0),
-                         "stack: input 0 is a default-constructed tensor", std::invalid_argument);
-    CHECK_THROWS_WITH_AS(tcapi::stack<Ten>(ctx, {std::cref(v), std::cref(a)}, 0),
-                         "stack: input 0 is a default-constructed tensor", std::invalid_argument);
-    CHECK_THROWS_WITH_AS(tcapi::stack<Ten>(ctx, {std::cref(a), std::cref(v)}, 0),
-                         "stack: input 1 is a default-constructed tensor", std::invalid_argument);
+    const auto rejects = [&](const tcapi::List<tcapi::CRef<Ten>>& ins, std::size_t i) {
+      const auto message = default_constructed_message("stack", i);
+      CHECK_THROWS_WITH_AS(tcapi::stack<Ten>(ctx, ins, 0), message.c_str(), std::invalid_argument);
+    };
+    for_default_constructed_inputs(tcapi::zeros<Ten>(ctx, {2, 3}), rejects);
     // A default-constructed tensor has an empty shape like a zeroth-order tensor, so the shape
     // check alone would let it reach Cytnx.
-    CHECK_THROWS_WITH_AS(tcapi::stack<Ten>(ctx, {std::cref(z), std::cref(v)}, 0),
-                         "stack: input 1 is a default-constructed tensor", std::invalid_argument);
+    for_default_constructed_inputs(tcapi::zeros<Ten>(ctx, {}), rejects);
   }
 
   tcapi::destroy_context(ctx);
@@ -517,27 +524,15 @@ TEST_CASE("TCAPI Concatenate Operations") {
   }
 
   SUBCASE("Error handling: default-constructed inputs") {
-    Ten v;
-    Ten w;
-    auto a = tcapi::zeros<Ten>(ctx, {2, 3});
-    auto z = tcapi::zeros<Ten>(ctx, {});
-
-    // Input 0 must be reported as default-constructed rather than failing the rank check.
-    CHECK_THROWS_WITH_AS(tcapi::concatenate<Ten>(ctx, {std::cref(v)}, 0),
-                         "concatenate: input 0 is a default-constructed tensor",
-                         std::invalid_argument);
-    CHECK_THROWS_WITH_AS(tcapi::concatenate<Ten>(ctx, {std::cref(v), std::cref(w)}, 0),
-                         "concatenate: input 0 is a default-constructed tensor",
-                         std::invalid_argument);
-    CHECK_THROWS_WITH_AS(tcapi::concatenate<Ten>(ctx, {std::cref(v), std::cref(a)}, 0),
-                         "concatenate: input 0 is a default-constructed tensor",
-                         std::invalid_argument);
-    CHECK_THROWS_WITH_AS(tcapi::concatenate<Ten>(ctx, {std::cref(a), std::cref(v)}, 0),
-                         "concatenate: input 1 is a default-constructed tensor",
-                         std::invalid_argument);
-    CHECK_THROWS_WITH_AS(tcapi::concatenate<Ten>(ctx, {std::cref(z), std::cref(v)}, 0),
-                         "concatenate: input 1 is a default-constructed tensor",
-                         std::invalid_argument);
+    // A default-constructed input 0 must be reported as such rather than failing the bond index
+    // check.
+    const auto rejects = [&](const tcapi::List<tcapi::CRef<Ten>>& ins, std::size_t i) {
+      const auto message = default_constructed_message("concatenate", i);
+      CHECK_THROWS_WITH_AS(tcapi::concatenate<Ten>(ctx, ins, 0), message.c_str(),
+                           std::invalid_argument);
+    };
+    for_default_constructed_inputs(tcapi::zeros<Ten>(ctx, {2, 3}), rejects);
+    for_default_constructed_inputs(tcapi::zeros<Ten>(ctx, {}), rejects);
   }
 
   SUBCASE("Error handling: mismatched tensor shapes") {
@@ -557,13 +552,16 @@ TEST_CASE("TCAPI Concatenate Operations") {
         std::invalid_argument);
   }
 
-  SUBCASE("Error handling: bond index exceeds tensor rank") {
+  SUBCASE("Error handling: bond index not less than tensor order") {
     auto a = tcapi::zeros<Ten>(ctx, {2, 3});
     auto b = tcapi::zeros<Ten>(ctx, {2, 3});
-    CHECK_THROWS_AS(tcapi::concatenate<Ten>(ctx, {std::cref(a), std::cref(b)}, 2),
-                    std::invalid_argument);
-    CHECK_THROWS_AS(tcapi::concatenate<Ten>(ctx, {std::cref(a), std::cref(b)}, 5),
-                    std::invalid_argument);
+    const tcapi::List<tcapi::CRef<Ten>> ins = {std::cref(a), std::cref(b)};
+    CHECK_THROWS_WITH_AS(tcapi::concatenate<Ten>(ctx, ins, 2),
+                         "concatenate: bond index 2 is not less than tensor order 2",
+                         std::invalid_argument);
+    CHECK_THROWS_WITH_AS(tcapi::concatenate<Ten>(ctx, ins, 5),
+                         "concatenate: bond index 5 is not less than tensor order 2",
+                         std::invalid_argument);
   }
 
   tcapi::destroy_context(ctx);
