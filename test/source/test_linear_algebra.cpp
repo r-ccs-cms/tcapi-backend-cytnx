@@ -2,6 +2,7 @@
 #include <tcapi/tcapi.h>
 
 #include <cmath>
+#include <complex>
 #include <cytnx.hpp>
 #include <type_traits>
 #include <utility>
@@ -38,7 +39,7 @@ TEST_CASE("TCAPI Eigenvalue - invalid num_of_bds_as_row") {
 }
 
 TEST_CASE("TCAPI Matrix exponential - complex64 dtype preservation") {
-  tcapi::context_handle_t<tcapi::CytnxTensor<cytnx::cytnx_complex128>> ctx;
+  tcapi::context_handle_t<tcapi::CytnxTensor<cytnx::cytnx_complex64>> ctx;
   tcapi::create_context(ctx);
 
   // Test that complex64 tensors preserve their dtype through anti-Hermitian path
@@ -52,11 +53,15 @@ TEST_CASE("TCAPI Matrix exponential - complex64 dtype preservation") {
   // Verify dtype is preserved (Cytnx-specific check)
   CHECK(exp_h_f.backend.dtype() == cytnx::Type.ComplexFloat);
 
-  // Verify unitarity with lower tolerance for float32
-  auto e00 = tcapi::get_elem(ctx, exp_h_f, {0, 0});
-  auto e10 = tcapi::get_elem(ctx, exp_h_f, {1, 0});
-  float col0_norm_sq = std::norm(e00) + std::norm(e10);
-  CHECK(std::abs(col0_norm_sq - 1.0f) < 1e-2f);
+  // exp(anti_herm_f) is the rotation [[cos 1, sin 1], [-sin 1, cos 1]]. Every entry is
+  // compared at a float32 tolerance.
+  constexpr float tol = 1e-5f;
+  const float c = std::cos(1.0f);
+  const float s = std::sin(1.0f);
+  CHECK(std::abs(tcapi::get_elem(ctx, exp_h_f, {0, 0}) - cytnx::cytnx_complex64(c, 0.0f)) < tol);
+  CHECK(std::abs(tcapi::get_elem(ctx, exp_h_f, {0, 1}) - cytnx::cytnx_complex64(s, 0.0f)) < tol);
+  CHECK(std::abs(tcapi::get_elem(ctx, exp_h_f, {1, 0}) - cytnx::cytnx_complex64(-s, 0.0f)) < tol);
+  CHECK(std::abs(tcapi::get_elem(ctx, exp_h_f, {1, 1}) - cytnx::cytnx_complex64(c, 0.0f)) < tol);
 
   tcapi::destroy_context(ctx);
 }
