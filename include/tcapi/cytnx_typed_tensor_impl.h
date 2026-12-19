@@ -156,6 +156,21 @@ namespace tcapi {
       }
       return {t.template ptr_as<T>(), t.storage().size()};
     }
+
+    /// Runs `in_place` on a tensor holding `in`'s backend handle and moves that tensor into `out`
+    /// only once `in_place` returns, so an error does not make `out` share `in`'s storage. A
+    /// result that still shares `in`'s storage is cloned first. `in_place` may only replace the
+    /// backend it is given: that backend is `in`'s own, so changing it in place, its storage or
+    /// its shape, would change `in` too.
+    template <typename TenT, typename InPlace>
+    void out_of_place(const TenT& in, TenT& out, InPlace&& in_place) {
+      TenT result(in.backend);
+      std::forward<InPlace>(in_place)(result);
+      if (result.backend.same_data(in.backend)) {
+        result.backend = result.backend.clone();
+      }
+      out = std::move(result);
+    }
   }  // namespace detail
 
   // Template implementations
@@ -452,8 +467,7 @@ namespace tcapi {
   }
 
   template <typename TenT> void diag(context_handle_t<TenT>& ctx, const TenT& in, TenT& out) {
-    out.backend = in.backend.clone();
-    diag(ctx, out);
+    detail::out_of_place(in, out, [&](TenT& t) { diag(ctx, t); });
   }
 
   // Trace - partial trace over specified bond pairs.
@@ -511,8 +525,7 @@ namespace tcapi {
 
   template <typename TenT> void trace(context_handle_t<TenT>& ctx, const TenT& in,
                                       const bond_idx_pairs_t<TenT>& bdidx_pairs, TenT& out) {
-    out.backend = in.backend.clone();
-    trace(ctx, out, bdidx_pairs);
+    detail::out_of_place(in, out, [&](TenT& t) { trace(ctx, t, bdidx_pairs); });
   }
 
   // Contract - tensor contraction following Einstein summation
@@ -1531,25 +1544,6 @@ namespace tcapi {
 
     inout.backend = std::move(expanded);
   }
-
-  namespace detail {
-
-    /// Runs `in_place` on a tensor holding `in`'s backend handle and moves that tensor into `out`
-    /// only once `in_place` returns, so an error does not make `out` share `in`'s storage. A
-    /// result that still shares `in`'s storage is cloned first. `in_place` may only replace the
-    /// backend it is given: that backend is `in`'s own, so changing it in place, its storage or
-    /// its shape, would change `in` too.
-    template <typename TenT, typename InPlace>
-    void out_of_place(const TenT& in, TenT& out, InPlace&& in_place) {
-      TenT result(in.backend);
-      std::forward<InPlace>(in_place)(result);
-      if (result.backend.same_data(in.backend)) {
-        result.backend = result.backend.clone();
-      }
-      out = std::move(result);
-    }
-
-  }  // namespace detail
 
   template <typename TenT>
   void expand(context_handle_t<TenT>& ctx, const TenT& in,

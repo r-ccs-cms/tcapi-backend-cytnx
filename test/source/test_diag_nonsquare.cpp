@@ -26,6 +26,7 @@
 
 #include "matrix_fill.h"
 #include "tcapi/tcapi.h"
+#include "tcapict/elem_sweep.h"
 #include "tcapict/fixture.h"
 
 namespace {
@@ -82,11 +83,25 @@ namespace {
     check_diagonal(ctx, m, in.diagonal);
   }
 
-  void check_outofplace(tcapi::context_handle_t<Tensor>& ctx, const Input& in) {
+  void check_input_unchanged(Fixture& fix, const Tensor& m, const Input& in) {
+    CHECK(m.backend.is_contiguous() == !in.transposed);
+    TCAPICT_EXPECT_ELEMS(
+        fix, m, {in.rows, in.cols},
+        [&](const ElemCoors& ij) {
+          return in.transposed ? input_value(in.diagonal, in.rows, ij[1], ij[0])
+                               : input_value(in.diagonal, in.cols, ij[0], ij[1]);
+        },
+        tcapict::tol_category::exact);
+  }
+
+  void check_outofplace(Fixture& fix, const Input& in) {
+    auto& ctx = fix.context();
     const Tensor m = make(ctx, in);
     Tensor v;
     tcapi::diag(ctx, m, v);
     check_diagonal(ctx, v, in.diagonal);
+    CHECK_FALSE(v.backend.same_data(m.backend));
+    check_input_unchanged(fix, m, in);
   }
 
   const Input wide = {2, 3, {7.5, -8.5}, false};
@@ -100,7 +115,7 @@ TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a wide {2, 3} tensor i
 }
 
 TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a wide {2, 3} tensor out of place") {
-  check_outofplace(ctx, wide);
+  check_outofplace(*this, wide);
 }
 
 TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a tall {3, 2} tensor in place") {
@@ -108,7 +123,7 @@ TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a tall {3, 2} tensor i
 }
 
 TEST_CASE_FIXTURE(Fixture, "diag extracts the diagonal of a tall {3, 2} tensor out of place") {
-  check_outofplace(ctx, tall);
+  check_outofplace(*this, tall);
 }
 
 TEST_CASE_FIXTURE(Fixture,
@@ -118,5 +133,5 @@ TEST_CASE_FIXTURE(Fixture,
 
 TEST_CASE_FIXTURE(
     Fixture, "diag extracts the diagonal of a transposed (non-contiguous) tensor out of place") {
-  check_outofplace(ctx, transposed);
+  check_outofplace(*this, transposed);
 }
