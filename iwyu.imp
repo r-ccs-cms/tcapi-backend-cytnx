@@ -1,3 +1,10 @@
 [
-  { "include": ["<_stdlib.h>", "private", "<cstdlib>", "public"] }
+  # Maps macOS's <_stdlib.h> to <cstdlib>.
+  { "include": ["<_stdlib.h>", "private", "<cstdlib>", "public"] },
+  # Cytnx's include directory is SYSTEM, so IWYU spells its headers with angle
+  # brackets. Map top-level and backend/ or utils/ .hpp headers (other than
+  # <cytnx.hpp> itself) to <cytnx.hpp> without matching slash-qualified
+  # libraries such as <boost/...>.
+  { "include": ["@<(?!cytnx\\.hpp>)[^/]+\\.hpp>", "private", "<cytnx.hpp>", "public"] },
+  { "include": ["@<(backend|utils)/.*\\.hpp>", "private", "<cytnx.hpp>", "public"] }
 ]

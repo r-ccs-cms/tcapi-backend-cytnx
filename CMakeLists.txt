@@ -193,7 +193,9 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 # Disable Python bindings for Cytnx (not needed for TCAPI)
 set(BUILD_PYTHON OFF CACHE BOOL "" FORCE)
 
-add_subdirectory(external/Cytnx)
+# Mark Cytnx's targets as SYSTEM so compilers suppress warnings originating
+# inside Cytnx's headers while still diagnosing call sites in this repository.
+add_subdirectory(external/Cytnx SYSTEM)
 
 # Fix: Set Kron.cpp to compile with nvcc when USE_CUDA is enabled
 # Must be AFTER add_subdirectory so cytnx target exists; TARGET_DIRECTORY
@@ -478,7 +480,6 @@ target_include_directories(
   ${PROJECT_NAME} PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
                          $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/include>
                          $<INSTALL_INTERFACE:include/${PROJECT_NAME}-${PROJECT_VERSION}>
-                         $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/external/Cytnx/include>
 )
 
 # ---- Add alias target for tests ----
