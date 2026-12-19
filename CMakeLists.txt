@@ -383,18 +383,20 @@ function(configure_asan_odr_detection target)
       # without any environment change; the call site that wants the env
       # is the test/ subdirectory where TCAPITests is add_test'd.
       #
-      # detect_container_overflow=0 suppresses ASan false positives across the
-      # instrumented-TCAPI / uninstrumented-Cytnx boundary: libc++ std::vector
-      # operations split between instrumented and uninstrumented translation
-      # units desynchronize container shadow annotations (observed in Cytnx's
-      # Tensor::get / set and Tensordot / permute / vec_unique paths). The
-      # project's ASan use is ODR-focused (ENABLE_ASAN_ODR), so this check is
-      # orthogonal.
+      # detect_container_overflow=0 suppresses ASan false positives that arise
+      # because TCAPI is compiled with ASan and Cytnx, unless its USE_DEBUG
+      # option is on, is not. Instrumented libc++ std::vector code marks the
+      # unused capacity of a buffer; uninstrumented code that then adds
+      # elements leaves the mark in place, and ASan reports a later read of
+      # those valid elements. The linker keeps one copy of each inline
+      # std::vector function, instrumented or not, so this happens in TCAPI's
+      # code as well as in Cytnx's. The project's ASan use is ODR-focused
+      # (ENABLE_ASAN_ODR), so this check is orthogonal.
       #
-      # NOTE: this disables detect_container_overflow for the entire test
-      # binary's runtime. The trade-off is that libc++ std::vector
-      # capacity/size misuse in the project's own test code will no longer
-      # be caught by this specific ASan check. Other ASan checks
+      # NOTE: this disables detect_container_overflow for the whole run of
+      # every test that sets it. The trade-off is that libc++ std::vector
+      # capacity/size misuse in the project's own code will no longer be
+      # caught there by this specific ASan check. Other ASan checks
       # (heap-buffer-overflow, use-after-free, ODR violation, etc.) remain
       # active.
       #
