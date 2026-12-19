@@ -1139,20 +1139,20 @@ namespace tcapi {
               // rather than dividing by it.
               return s.dtype() == cytnx::Type.Double || s.dtype() == cytnx::Type.Float;
             }
-            if (s.dtype() == cytnx::Type.Double) {
-              const auto s_data = detail::host_values<double>(s);
+            auto sum_squares = [&](auto s_data) {
+              double acc = 0.0;
               for (bond_dim_t<TenT> i = begin; i < end; ++i) {
                 const double v = static_cast<double>(s_data[i]) / s_max;
-                out += v * v;
+                acc += v * v;
               }
+              return acc;
+            };
+            if (s.dtype() == cytnx::Type.Double) {
+              out = sum_squares(detail::host_values<double>(s));
               return true;
             }
             if (s.dtype() == cytnx::Type.Float) {
-              const auto s_data = detail::host_values<float>(s);
-              for (bond_dim_t<TenT> i = begin; i < end; ++i) {
-                const double v = static_cast<double>(s_data[i]) / s_max;
-                out += v * v;
-              }
+              out = sum_squares(detail::host_values<float>(s));
               return true;
             }
             return false;
