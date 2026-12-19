@@ -151,10 +151,8 @@ foreach(example svd_example simple_tensor_operations)
   if(TARGET ${example})
     add_test(NAME example_${example} COMMAND ${example})
     # configure_asan_odr_detection explains why detect_container_overflow=0 is
-    # needed. The other ASAN_OPTIONS of TCAPITests are left out: with its
-    # halt_on_error=0, an example would pass after an overflow that ASan
-    # detects inside memcpy. Options the caller sets in ASAN_OPTIONS are kept
-    # and come later, so they take precedence.
+    # needed. Options the caller sets in ASAN_OPTIONS are kept and come later,
+    # so they take precedence.
     if(ENABLE_ASAN_ODR OR ENABLE_ASAN_ODR_STRICT)
       set_tests_properties(example_${example} PROPERTIES
         ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=path_list_prepend:detect_container_overflow=0"
