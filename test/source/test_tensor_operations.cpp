@@ -52,15 +52,27 @@ namespace {
     return t;
   }
 
-  // Traces `in` over `pairs` out of place, checking that `in` keeps its shape, then in place, and
-  // returns the two results in that order.
+  // Checks that `actual` has the same shape and element values as `expected`.
+  template <typename TenT> void check_same_elements(tcapi::context_handle_t<TenT>& ctx,
+                                                    const TenT& actual, const TenT& expected) {
+    REQUIRE(tcapi::shape(ctx, actual) == tcapi::shape(ctx, expected));
+    tcapi::for_each_with_coors(ctx, expected,
+                               [&](const auto& value, const tcapi::elem_coors_t<TenT>& coors) {
+                                 CHECK(tcapi::get_elem<TenT>(ctx, actual, coors) == value);
+                               });
+  }
+
+  // Traces `in` over `pairs` out of place, checking that `in` keeps its shape and elements and
+  // does not share storage with the result, then traces `in` in place, and returns the two results
+  // in that order.
   template <typename TenT>
   std::array<TenT, 2> traced_both_ways(tcapi::context_handle_t<TenT>& ctx, TenT in,
                                        const tcapi::bond_idx_pairs_t<TenT>& pairs) {
-    const auto shape = tcapi::shape(ctx, in);
+    const TenT before = tcapi::copy<TenT>(ctx, in);
     TenT out;
     tcapi::trace<TenT>(ctx, in, pairs, out);
-    CHECK(tcapi::shape(ctx, in) == shape);
+    CHECK_FALSE(out.backend.same_data(in.backend));
+    check_same_elements(ctx, in, before);
     tcapi::trace<TenT>(ctx, in, pairs);
     return {std::move(out), std::move(in)};
   }
@@ -174,6 +186,92 @@ TEST_CASE("TCAPI trace - axis pairs") {
     auto t = tcapi::zeros<Ten>(ctx, {2, 2});
     CHECK_THROWS_WITH_AS(tcapi::trace<Ten>(ctx, t, {{1, 1}}),
                          "trace: cannot trace an axis with itself", std::invalid_argument);
+  }
+
+  SUBCASE("No pairs returns an independent copy") {
+    const auto in = matrix_from<Ten>(ctx, 2, 3, [](std::size_t i, std::size_t j) {
+      return static_cast<double>(10 * i + j + 1);
+    });
+    const Ten before = tcapi::copy<Ten>(ctx, in);
+    Ten out;
+    tcapi::trace<Ten>(ctx, in, {}, out);
+    CHECK_FALSE(out.backend.same_data(in.backend));
+    check_same_elements(ctx, out, before);
+    check_same_elements(ctx, in, before);
+  }
+
+  SUBCASE("Out-of-place trace leaves input and output unchanged on a rejected pair") {
+    const auto in = matrix_from<Ten>(ctx, 2, 2, [](std::size_t i, std::size_t j) {
+      return static_cast<double>(10 * i + j + 1);
+    });
+    const Ten in_before = tcapi::copy<Ten>(ctx, in);
+    Ten out = tcapi::fill<Ten>(ctx, {4}, 7.0);
+    const Ten out_before = tcapi::copy<Ten>(ctx, out);
+
+    CHECK_THROWS_WITH_AS(tcapi::trace<Ten>(ctx, in, {{1, 1}}, out),
+                         "trace: cannot trace an axis with itself", std::invalid_argument);
+    CHECK_FALSE(out.backend.same_data(in.backend));
+    check_same_elements(ctx, out, out_before);
+    check_same_elements(ctx, in, in_before);
+
+    CHECK_THROWS_WITH_AS(tcapi::trace<Ten>(ctx, in, {{0, 5}}, out),
+                         "trace: axis index not found in mapping", std::invalid_argument);
+    CHECK_FALSE(out.backend.same_data(in.backend));
+    check_same_elements(ctx, out, out_before);
+    check_same_elements(ctx, in, in_before);
+  }
+
+  tcapi::destroy_context(ctx);
+}
+
+TEST_CASE("TCAPI out-of-place diag") {
+  using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
+  tcapi::context_handle_t<Ten> ctx;
+  tcapi::create_context(ctx);
+
+  SUBCASE("First-order tensor builds a diagonal matrix") {
+    const std::array<double, 3> values = {1.5, -2.5, 4.0};
+    const auto in = tensor_from<Ten>(
+        ctx, {values.size()}, [&](const tcapi::elem_coors_t<Ten>& c) { return values[c[0]]; });
+    const Ten before = tcapi::copy<Ten>(ctx, in);
+
+    Ten out;
+    tcapi::diag<Ten>(ctx, in, out);
+
+    CHECK_FALSE(out.backend.same_data(in.backend));
+    REQUIRE(tcapi::shape(ctx, out) == tcapi::shape_t<Ten>{values.size(), values.size()});
+    for (std::size_t i = 0; i < values.size(); ++i) {
+      for (std::size_t j = 0; j < values.size(); ++j) {
+        CHECK(tcapi::get_elem<Ten>(ctx, out, {i, j}) == (i == j ? values[i] : 0.0));
+      }
+    }
+    check_same_elements(ctx, in, before);
+  }
+
+  SUBCASE("Zeroth-order tensor returns an independent copy") {
+    const Ten in = tcapi::fill<Ten>(ctx, {}, 3.5);
+    const Ten before = tcapi::copy<Ten>(ctx, in);
+
+    Ten out;
+    tcapi::diag<Ten>(ctx, in, out);
+
+    CHECK_FALSE(out.backend.same_data(in.backend));
+    check_same_elements(ctx, out, before);
+    check_same_elements(ctx, in, before);
+  }
+
+  SUBCASE("Third-order tensor returns an independent copy") {
+    const auto in = tensor_from<Ten>(ctx, {2, 2, 2}, [](const tcapi::elem_coors_t<Ten>& c) {
+      return static_cast<double>(100 * c[0] + 10 * c[1] + c[2] + 1);
+    });
+    const Ten before = tcapi::copy<Ten>(ctx, in);
+
+    Ten out;
+    tcapi::diag<Ten>(ctx, in, out);
+
+    CHECK_FALSE(out.backend.same_data(in.backend));
+    check_same_elements(ctx, out, before);
+    check_same_elements(ctx, in, before);
   }
 
   tcapi::destroy_context(ctx);

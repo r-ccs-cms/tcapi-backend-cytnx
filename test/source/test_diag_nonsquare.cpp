@@ -82,11 +82,27 @@ namespace {
     check_diagonal(ctx, m, in.diagonal);
   }
 
+  void check_input_unchanged(tcapi::context_handle_t<Tensor>& ctx, const Tensor& m,
+                             const Input& in) {
+    CHECK(m.backend.is_contiguous() == !in.transposed);
+    REQUIRE(tcapi::shape(ctx, m) == tcapi::shape_t<Tensor>{in.rows, in.cols});
+    for (std::size_t i = 0; i < in.rows; ++i) {
+      for (std::size_t j = 0; j < in.cols; ++j) {
+        const Elem expected = in.transposed ? input_value(in.diagonal, in.rows, j, i)
+                                            : input_value(in.diagonal, in.cols, i, j);
+        CHECK(tcapi::get_elem(ctx, m, ElemCoors{static_cast<ElemCoor>(i), static_cast<ElemCoor>(j)})
+              == expected);
+      }
+    }
+  }
+
   void check_outofplace(tcapi::context_handle_t<Tensor>& ctx, const Input& in) {
     const Tensor m = make(ctx, in);
     Tensor v;
     tcapi::diag(ctx, m, v);
     check_diagonal(ctx, v, in.diagonal);
+    CHECK_FALSE(v.backend.same_data(m.backend));
+    check_input_unchanged(ctx, m, in);
   }
 
   const Input wide = {2, 3, {7.5, -8.5}, false};
