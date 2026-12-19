@@ -12,16 +12,10 @@ headers = ["include/tcapi"]
 sources = ["source"]
 untracked = ["include", "external/Cytnx/include"]
 submodules = ["external/Cytnx"]
-# Maps macOS's <_stdlib.h> to <cstdlib>.
+# Maps macOS's <_stdlib.h> to <cstdlib> and Cytnx's headers to <cytnx.hpp>.
 mapping-files = ["iwyu.imp"]
 iwyu-args = ["--no_fwd_decls"]
 version = "0.27"
-
-# Cytnx's own headers map to <cytnx.hpp>, its public header.
-[[iwyu.map-headers]]
-dir = "external/Cytnx/include"
-suffix = ".hpp"
-to = "<cytnx.hpp>"
 
 [clang-tidy]
 build-dir = "build-tidy"
