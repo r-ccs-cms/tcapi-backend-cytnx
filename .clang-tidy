@@ -7,6 +7,7 @@ Checks: >
   bugprone-*,
   clang-analyzer-*,
   cppcoreguidelines-*,
+  misc-anonymous-namespace-in-header,
   misc-include-cleaner,
   modernize-*,
   performance-*,
