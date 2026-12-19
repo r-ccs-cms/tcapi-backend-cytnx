@@ -67,10 +67,7 @@ namespace {
 
 }  // namespace
 
-// FIXME: Trace operations cause AddressSanitizer container-overflow in Cytnx internal code
-// This appears to be a bug in the Cytnx library itself (UniTensor::UniTensor constructor)
-// Skip this entire test case until the Cytnx library issue is resolved
-TEST_CASE("TCAPI Trace Operations" * doctest::skip()) {
+TEST_CASE("TCAPI Trace Operations") {
   tcapi::context_handle_t<tcapi::CytnxTensor<cytnx::cytnx_complex128>> ctx;
   tcapi::create_context(ctx);
 
