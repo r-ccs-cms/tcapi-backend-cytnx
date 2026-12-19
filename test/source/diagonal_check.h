@@ -1,6 +1,7 @@
 #pragma once
 
-// Check shared by the backend tests of svd, trunc_svd, eig and eigh, whose
+// Check shared by the backend tests of diag, which makes a first-order tensor a
+// second-order diagonal one, and of svd, trunc_svd, eig and eigh, whose
 // sigma / lambda_mat outputs TCAPI V1 makes second-order diagonal tensors.
 
 #include <doctest/doctest.h>
