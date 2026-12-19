@@ -12,9 +12,9 @@ headers = ["include/tcapi"]
 sources = ["source"]
 untracked = ["include", "external/Cytnx/include"]
 submodules = ["external/Cytnx"]
-# Maps macOS's <_stdlib.h> to <cstdlib> and Cytnx's angled headers to <cytnx.hpp>.
+# Maps macOS's <_stdlib.h> to <cstdlib> and Cytnx's headers to <cytnx.hpp>.
 mapping-files = ["iwyu.imp"]
-iwyu-args = ["--no_fwd_decls", "--regex=ecmascript"]
+iwyu-args = ["--no_fwd_decls"]
 version = "0.27"
 
 [clang-tidy]
