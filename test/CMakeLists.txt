@@ -147,9 +147,12 @@ endforeach()
 # Run the examples that read decomposition outputs, so a change to an output's
 # shape fails ctest instead of only the example binary. They exist when the
 # parent project is configured with BUILD_EXAMPLES (on by default).
+set(example_tests)
 foreach(example svd_example simple_tensor_operations)
   if(TARGET ${example})
-    add_test(NAME example_${example} COMMAND ${example})
+    set(test_name example_${example})
+    add_test(NAME ${test_name} COMMAND ${example})
+    list(APPEND example_tests ${test_name})
   else()
     message(STATUS "${example} is not built; its ctest entry is not registered")
   endif()
@@ -164,7 +167,7 @@ endif()
 
 get_test_property(${PROJECT_NAME} ENVIRONMENT tcapi_tests_env)
 if(tcapi_tests_env)
-  set_tests_properties(${trace_verbose_tests} ${timing_macros_tests} PROPERTIES
+  set_tests_properties(${trace_verbose_tests} ${timing_macros_tests} ${example_tests} PROPERTIES
     ENVIRONMENT "${tcapi_tests_env}"
   )
 endif()

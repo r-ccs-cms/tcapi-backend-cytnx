@@ -383,10 +383,13 @@ function(configure_asan_odr_detection target)
       # without any environment change; the call site that wants the env
       # is the test/ subdirectory where TCAPITests is add_test'd.
       #
-      # detect_container_overflow=0 suppresses an ASan false positive raised
-      # at std::vector<std::vector<...>> destruction inside Cytnx's bulk
-      # Tensor::get / set path; the project's ASan use is ODR-focused
-      # (ENABLE_ASAN_ODR) so this check is orthogonal.
+      # detect_container_overflow=0 suppresses ASan false positives across the
+      # instrumented-TCAPI / uninstrumented-Cytnx boundary: libc++ std::vector
+      # operations split between instrumented and uninstrumented translation
+      # units desynchronize container shadow annotations (observed in Cytnx's
+      # Tensor::get / set and Tensordot / permute / vec_unique paths). The
+      # project's ASan use is ODR-focused (ENABLE_ASAN_ODR), so this check is
+      # orthogonal.
       #
       # NOTE: this disables detect_container_overflow for the entire test
       # binary's runtime. The trade-off is that libc++ std::vector
