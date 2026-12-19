@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <tcapi/tcapi.h>
+#include <tcapict/fixture.h>
 
 #include <array>
 #include <cmath>
@@ -227,11 +228,9 @@ TEST_CASE("TCAPI trace - axis pairs") {
   tcapi::destroy_context(ctx);
 }
 
-TEST_CASE("TCAPI out-of-place diag") {
+TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_double>>,
+                  "TCAPI out-of-place diag") {
   using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
-  tcapi::context_handle_t<Ten> ctx;
-  tcapi::create_context(ctx);
-
   const auto diag = [&](const Ten& in, Ten& out) { tcapi::diag<Ten>(ctx, in, out); };
 
   SUBCASE("First-order tensor builds a diagonal matrix") {
@@ -252,8 +251,6 @@ TEST_CASE("TCAPI out-of-place diag") {
     });
     check_same_elements(ctx, run_out_of_place(ctx, in, diag), in);
   }
-
-  tcapi::destroy_context(ctx);
 }
 
 TEST_CASE("TCAPI Contract - duplicate label validation") {
