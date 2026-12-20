@@ -70,11 +70,44 @@ set(ARPACK_INSTALL_DIR "${CMAKE_BINARY_DIR}/external/arpack-ng/install")
 string(REPLACE ";" " " BLAS_LIBRARIES_STR "${BLAS_LIBRARIES}")
 string(REPLACE ";" " " LAPACK_LIBRARIES_STR "${LAPACK_LIBRARIES}")
 
+# ExternalProject_Add configures arpack-ng in a separate CMake process, which
+# knows nothing of this configure's target. Without these settings it would build
+# for the host. CMake has made CMAKE_TOOLCHAIN_FILE absolute by now; a toolchain
+# file describes the target system itself, so the variables that do are needed
+# only without one.
+set(arpack_forwarded_vars
+  CMAKE_TOOLCHAIN_FILE
+  CMAKE_SYSROOT
+  CMAKE_OSX_ARCHITECTURES
+  CMAKE_OSX_DEPLOYMENT_TARGET
+  CMAKE_OSX_SYSROOT
+)
+foreach(lang IN ITEMS C CXX Fortran)
+  list(APPEND arpack_forwarded_vars CMAKE_${lang}_FLAGS CMAKE_${lang}_COMPILER_TARGET)
+endforeach()
+if(CMAKE_CROSSCOMPILING AND NOT CMAKE_TOOLCHAIN_FILE)
+  list(APPEND arpack_forwarded_vars CMAKE_SYSTEM_NAME CMAKE_SYSTEM_PROCESSOR CMAKE_FIND_ROOT_PATH)
+  foreach(kind IN ITEMS PROGRAM LIBRARY INCLUDE PACKAGE)
+    list(APPEND arpack_forwarded_vars CMAKE_FIND_ROOT_PATH_MODE_${kind})
+  endforeach()
+endif()
+
+set(arpack_forwarded_args)
+foreach(var IN LISTS arpack_forwarded_vars)
+  if(NOT "${${var}}" STREQUAL "")
+    # A semicolon would split the value into several arguments; LIST_SEPARATOR
+    # below turns ^^ back into one.
+    string(REPLACE ";" "^^" value "${${var}}")
+    list(APPEND arpack_forwarded_args "-D${var}=${value}")
+  endif()
+endforeach()
+
 # Build ARPACK-NG using ExternalProject during build phase (network NOT required)
 ExternalProject_Add(arpack-ng-build
   SOURCE_DIR ${ARPACK_SOURCE_DIR}
   BINARY_DIR ${ARPACK_BINARY_DIR}
   INSTALL_DIR ${ARPACK_INSTALL_DIR}
+  LIST_SEPARATOR "^^"
   CMAKE_ARGS
     -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
     -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
@@ -87,6 +120,7 @@ ExternalProject_Add(arpack-ng-build
     -DTESTS=OFF
     -DBLAS_LIBRARIES=${BLAS_LIBRARIES_STR}
     -DLAPACK_LIBRARIES=${LAPACK_LIBRARIES_STR}
+    ${arpack_forwarded_args}
   BUILD_BYPRODUCTS
     ${ARPACK_INSTALL_DIR}/lib64/libarpack.a
   DOWNLOAD_COMMAND ""
