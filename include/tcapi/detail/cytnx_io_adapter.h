@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cerrno>
 #include <cstddef>
 #include <cytnx.hpp>
 #include <filesystem>
@@ -8,10 +9,15 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#ifdef __APPLE__
+#  include <unistd.h>
+#else
+#  include <stdlib.h>
+#endif
 
 #include "tcapi/cytnx_tensor_traits.h"
 #include "tcapi/cytnx_typed_tensor.h"
@@ -72,32 +78,73 @@ namespace tcapi::detail {
     }
   }
 
-  inline void remove_file_silent(const std::filesystem::path& path) {
+  inline std::filesystem::path system_temp_dir(const std::string& operation) {
     std::error_code ec;
-    std::filesystem::remove(path, ec);
-  }
-
-  inline void rename_or_copy(const std::filesystem::path& from, const std::filesystem::path& to) {
-    std::error_code ec;
-    std::filesystem::remove(to, ec);
-    ec.clear();
-    std::filesystem::rename(from, to, ec);
+    auto dir = std::filesystem::temp_directory_path(ec);
     if (ec) {
-      ec.clear();
-      std::filesystem::copy_file(from, to, std::filesystem::copy_options::overwrite_existing, ec);
-      if (ec) {
-        throw std::runtime_error("tcapi::save failed to finalize file move: " + ec.message());
-      }
-      remove_file_silent(from);
+      throw std::runtime_error(operation
+                               + " failed to locate temporary directory: " + ec.message());
     }
+    return dir;
   }
 
-  inline std::filesystem::path make_temp_cytn_file() {
-    auto base = std::filesystem::temp_directory_path()
-                / ("tcapi-io-"
-                   + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
-    base.replace_extension(".cytn");
-    return base;
+  // A fresh private directory created exclusively with mkdtemp and removed
+  // with its contents on destruction, so temporary files are neither shared
+  // across calls or processes nor left behind on failure.
+  class TempDir {
+  public:
+    TempDir(const std::filesystem::path& parent, std::string_view prefix,
+            const std::string& failure_prefix) {
+      std::string tmpl = (parent / (std::string(prefix) + "XXXXXX")).string();
+      if (::mkdtemp(tmpl.data()) == nullptr) {
+        const std::error_code ec(errno, std::generic_category());
+        throw std::runtime_error(failure_prefix + ": " + ec.message());
+      }
+      path_ = tmpl;
+    }
+
+    TempDir(const TempDir&) = delete;
+    TempDir& operator=(const TempDir&) = delete;
+    TempDir(TempDir&&) = delete;
+    TempDir& operator=(TempDir&&) = delete;
+
+    ~TempDir() {
+      std::error_code ec;
+      std::filesystem::remove_all(path_, ec);
+    }
+
+    [[nodiscard]] const std::filesystem::path& path() const { return path_; }
+
+  private:
+    std::filesystem::path path_;
+  };
+
+  struct CopyMessages {
+    const char* read_failed;
+    const char* write_failed;
+    const char* empty_source;
+  };
+
+  // Copies every byte from `in` to `out` in fixed-size blocks so short writes
+  // and mid-stream read errors are both detected; inserting in.rdbuf() fails
+  // only when it transfers nothing. Rejects an empty source because a saved
+  // tensor is never empty.
+  inline void copy_stream(std::istream& in, std::ostream& out, const CopyMessages& messages) {
+    std::vector<char> buffer(std::size_t{1} << 16U);
+    std::streamsize copied = 0;
+    while (in.read(buffer.data(), static_cast<std::streamsize>(buffer.size())) || in.gcount() > 0) {
+      out.write(buffer.data(), in.gcount());
+      if (!out) {
+        throw std::runtime_error(messages.write_failed);
+      }
+      copied += in.gcount();
+    }
+    if (in.bad()) {
+      throw std::runtime_error(messages.read_failed);
+    }
+    if (copied == 0) {
+      throw std::runtime_error(messages.empty_source);
+    }
   }
 
   inline void copy_stream_to_file(std::istream& in, const std::filesystem::path& path) {
@@ -105,11 +152,16 @@ namespace tcapi::detail {
     if (!out.is_open()) {
       throw std::runtime_error("tcapi::load failed to open temporary file for writing");
     }
-    out << in.rdbuf();
-    if (!out) {
+    copy_stream(in, out,
+                {
+                    .read_failed = "tcapi::load failed while reading from the stream",
+                    .write_failed = "tcapi::load failed while writing to temporary file",
+                    .empty_source = "tcapi::load read nothing from the stream",
+                });
+    out.close();
+    if (out.fail()) {
       throw std::runtime_error("tcapi::load failed while writing to temporary file");
     }
-    out.close();
   }
 
   inline void copy_file_to_stream(const std::filesystem::path& path, std::ostream& out) {
@@ -117,40 +169,36 @@ namespace tcapi::detail {
     if (!in.is_open()) {
       throw std::runtime_error("tcapi::save failed to open temporary file for reading");
     }
-    // Inserting in.rdbuf() would report nothing when `out` stops accepting bytes partway, since
-    // it fails only when it inserts none; write sets badbit on any short write.
-    std::vector<char> buffer(std::size_t{1} << 16U);
-    std::streamsize copied = 0;
-    while (in.read(buffer.data(), static_cast<std::streamsize>(buffer.size())) || in.gcount() > 0) {
-      out.write(buffer.data(), in.gcount());
-      if (!out) {
-        throw std::runtime_error("tcapi::save failed while streaming tensor contents");
-      }
-      copied += in.gcount();
-    }
-    if (in.bad()) {
-      throw std::runtime_error("tcapi::save failed while reading the temporary file");
-    }
-    // A saved tensor is never empty, so an empty temporary file means something else truncated
-    // it after it was written.
-    if (copied == 0) {
-      throw std::runtime_error("tcapi::save read nothing from the temporary file");
-    }
+    copy_stream(in, out,
+                {
+                    .read_failed = "tcapi::save failed while reading the temporary file",
+                    .write_failed = "tcapi::save failed while streaming tensor contents",
+                    .empty_source = "tcapi::save read nothing from the temporary file",
+                });
   }
 
-  inline void load_from_path(const std::filesystem::path& path, cytnx::Tensor& a) {
+  // `source` names where the tensor is read from, for the messages: the path itself, or "the
+  // stream" when `path` is the temporary copy of a stream.
+  inline cytnx::Tensor load_from_path(const std::filesystem::path& path,
+                                      const std::string& source) {
     std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) {
-      throw std::runtime_error("tcapi::load could not find file: " + path.string());
+    const auto status = std::filesystem::status(path, ec);
+    if (status.type() == std::filesystem::file_type::not_found) {
+      throw std::runtime_error("tcapi::load could not find file: " + source);
+    }
+    if (ec) {
+      throw std::runtime_error("tcapi::load could not inspect file: " + source + ": "
+                               + ec.message());
+    }
+    if (!std::filesystem::is_regular_file(status)) {
+      throw std::runtime_error("tcapi::load requires a regular file: " + source);
     }
 
-    a = cytnx::Tensor::Load(path.string());
-  }
-
-  inline cytnx::Tensor load_from_path(const std::filesystem::path& path) {
-    cytnx::Tensor result;
-    load_from_path(path, result);
-    return result;
+    try {
+      return cytnx::Tensor::Load(path.string());
+    } catch (const cytnx::error& e) {
+      throw std::runtime_error("tcapi::load failed to read " + source + ": " + e.what());
+    }
   }
 
   // `source` names where the tensor was read from, for the message.
@@ -216,9 +264,75 @@ namespace tcapi::detail {
     }
   }
 
+  // Follows symbolic links at `path` so a save replaces the file a link points
+  // to rather than replacing the link itself. Dangling links still resolve to
+  // their target path so a new file can be created there.
+  inline std::filesystem::path resolve_save_target(const std::filesystem::path& path) {
+    constexpr int kMaxSymlinkHops = 40;
+    std::filesystem::path resolved = path;
+    for (int hop = 0; hop < kMaxSymlinkHops; ++hop) {
+      std::error_code ec;
+      const auto st = std::filesystem::symlink_status(resolved, ec);
+      if (st.type() != std::filesystem::file_type::symlink) {
+        return resolved;
+      }
+      const auto target = std::filesystem::read_symlink(resolved, ec);
+      if (ec) {
+        throw std::runtime_error("tcapi::save could not open file for writing: " + path.string()
+                                 + ": " + ec.message());
+      }
+      resolved = target.is_absolute() ? target : resolved.parent_path() / target;
+    }
+    throw std::runtime_error("tcapi::save could not open file for writing: " + path.string()
+                             + ": too many levels of symbolic links");
+  }
+
+  // Writes `a` to a temporary file beside the target and renames the finished file into place, so
+  // a failed save leaves an existing file as it was and nothing new behind. A symbolic link stays,
+  // and the file it points to is replaced. A new file gets the permissions the umask gives it, and
+  // a replaced file keeps the ones it had.
   inline void save_to_path(const cytnx::Tensor& a, const std::filesystem::path& path) {
-    auto out = open_for_save(path);
+    ensure_parent_exists(path);
+    const auto target = resolve_save_target(path);
+    std::error_code ec;
+    const auto existing = std::filesystem::status(target, ec);
+    const bool replacing = std::filesystem::is_regular_file(existing);
+    if (!replacing && existing.type() != std::filesystem::file_type::not_found) {
+      // A device or a pipe holds no contents to keep, and renaming a file over it would remove it.
+      // Opening a directory fails, which open_for_save reports.
+      auto out = open_for_save(path);
+      write_and_close(a, out, path);
+      return;
+    }
+    // Renaming needs no write permission on the file it replaces, so a write-protected file has to
+    // be looked for. Opening for append changes nothing in the file.
+    if (replacing && !std::ofstream(target, std::ios::binary | std::ios::app).is_open()) {
+      throw std::runtime_error("tcapi::save could not open file for writing: " + path.string());
+    }
+
+    const auto parent = target.parent_path();
+    const TempDir tmp_dir(parent.empty() ? std::filesystem::path(".") : parent, ".tcapi-save-",
+                          "tcapi::save could not open file for writing: " + path.string());
+    const auto tmp_file = tmp_dir.path() / "tensor";
+    std::fstream out(tmp_file, std::ios::out | std::ios::trunc | std::ios::binary);
+    if (!out.is_open()) {
+      throw std::runtime_error("tcapi::save could not open file for writing: " + path.string());
+    }
     write_and_close(a, out, path);
+
+    if (replacing) {
+      std::filesystem::permissions(tmp_file, existing.permissions() & std::filesystem::perms::all,
+                                   ec);
+      if (ec) {
+        throw std::runtime_error("tcapi::save failed to set permissions on " + path.string() + ": "
+                                 + ec.message());
+      }
+    }
+    std::filesystem::rename(tmp_file, target, ec);
+    if (ec) {
+      throw std::runtime_error("tcapi::save failed to replace file " + path.string() + ": "
+                               + ec.message());
+    }
   }
 
   // CytnxTensor storage adapters - direct implementation using a.backend
@@ -231,7 +345,7 @@ namespace tcapi::detail {
                                                      StorageLike&& strg, CytnxTensor<ElemT>& a) {
       (void)ctx;
       const auto path = to_path(std::forward<StorageLike>(strg));
-      auto loaded = load_from_path(path);
+      auto loaded = load_from_path(path, path.string());
       require_loaded_dtype<ElemT>(loaded, path.string());
       a.backend = std::move(loaded);
     }
@@ -263,16 +377,11 @@ namespace tcapi::detail {
         // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): binds a temporary stream as well, and reads from strg without moving from it
         StorageLike&& strg, CytnxTensor<ElemT>& a) {
       (void)ctx;
-      auto tmp_path = make_temp_cytn_file();
+      const TempDir tmp_dir(system_temp_dir("tcapi::load"), "tcapi-io-",
+                            "tcapi::load failed to create temporary directory");
+      const auto tmp_path = tmp_dir.path() / "tensor.cytn";
       copy_stream_to_file(strg, tmp_path);
-      cytnx::Tensor loaded;
-      try {
-        load_from_path(tmp_path, loaded);
-      } catch (...) {
-        remove_file_silent(tmp_path);
-        throw;
-      }
-      remove_file_silent(tmp_path);
+      auto loaded = load_from_path(tmp_path, "the stream");
       require_loaded_dtype<ElemT>(loaded, "the stream");
       a.backend = std::move(loaded);
     }
@@ -316,17 +425,12 @@ namespace tcapi::detail {
                                                      StorageLike& strg) {
       (void)ctx;
       require_savable(a.backend, "a stream");
-      auto tmp_path = make_temp_cytn_file();
-      // A failed open created nothing at tmp_path, so only what follows removes it on failure.
+      const TempDir tmp_dir(system_temp_dir("tcapi::save"), "tcapi-io-",
+                            "tcapi::save failed to create temporary directory");
+      const auto tmp_path = tmp_dir.path() / "tensor.cytn";
       auto tmp_out = open_for_save(tmp_path);
-      try {
-        write_and_close(a.backend, tmp_out, tmp_path);
-        copy_file_to_stream(tmp_path, strg);
-      } catch (...) {
-        remove_file_silent(tmp_path);
-        throw;
-      }
-      remove_file_silent(tmp_path);
+      write_and_close(a.backend, tmp_out, tmp_path);
+      copy_file_to_stream(tmp_path, strg);
     }
   };
 

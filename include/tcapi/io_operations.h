@@ -45,6 +45,10 @@ namespace tcapi {
    * @param ctx Context handle for the tensor library
    * @param strg Storage object to load from
    * @return TenT Loaded tensor
+   * @throws std::runtime_error when a path does not exist or does not name a regular file (such
+   * as a directory or FIFO), when reading fails, or when the stored data is not a valid tensor;
+   * the message names the path, or "the stream" for a stream load. An exception the source stream
+   * itself throws, or a std::bad_alloc, passes through unchanged.
    * @throws std::runtime_error when the stored tensor's dtype is not the one the element type of
    * TenT maps to
    */
@@ -65,8 +69,8 @@ namespace tcapi {
    * forwarding reference TCAPI V1 declares
    * @throws std::runtime_error when `a` is default-constructed, before anything is written
    * @throws std::runtime_error when the save cannot otherwise be completed; for a path, the message
-   * names the file. An exception the destination stream itself throws, or a std::bad_alloc, passes
-   * through unchanged.
+   * names the file and any existing file at the path is left unchanged. An exception the
+   * destination stream itself throws, or a std::bad_alloc, passes through unchanged.
    */
   template <typename TenT, typename Storage>
   // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): tcapi::save takes Storage&& by specification so that a temporary binds, and writes to strg without moving from it
