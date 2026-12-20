@@ -227,6 +227,13 @@ namespace {
   // A context and make_sample's tensor, for the save tests below.
   struct SaveFixture : tcapict::tcapi_test_fixture<SaveTensor> {
     const SaveTensor sample = make_sample<SaveTensor>(ctx);
+
+    // The bytes a stream save of `sample` writes.
+    std::string saved_sample() {
+      std::ostringstream out;
+      tcapi::save(ctx, sample, out);
+      return out.str();
+    }
   };
 
 }  // namespace
@@ -597,6 +604,22 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load names a path that holds no tensor") 
     check_contains(message, {"failed to read", path.string()});
   }
 
+  SUBCASE("a file in a directory that cannot be searched") {
+    const auto parent = dir.path() / "closed";
+    const auto path = parent / "x.ten";
+    tcapi::save(ctx, sample, path);
+    std::filesystem::permissions(parent, std::filesystem::perms::none);
+    if (std::ifstream(path).is_open()) {
+      MESSAGE("Skipping: this user can search a directory without permission");
+      return;
+    }
+    const std::string message
+        = thrown_message<std::runtime_error>([&] { tcapi::load<SaveTensor>(ctx, path); });
+    // Restored before any check, so that ScratchDir can remove the directory.
+    std::filesystem::permissions(parent, std::filesystem::perms::owner_all);
+    check_contains(message, {"could not inspect file", path.string()});
+  }
+
   SUBCASE("a directory") {
     const auto target = dir.path() / "subdir";
     std::filesystem::create_directory(target);
@@ -626,9 +649,7 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load from a stream reports errors and cle
   }
 
   SUBCASE("a source stream that fails partway") {
-    std::ostringstream saved;
-    tcapi::save(ctx, sample, saved);
-    FailingInputBuffer failing(saved.str().substr(0, 16));
+    FailingInputBuffer failing(saved_sample().substr(0, 16));
     std::istream in(&failing);
     const std::string message
         = thrown_message<std::runtime_error>([&] { tcapi::load<SaveTensor>(ctx, in); });
@@ -636,9 +657,7 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load from a stream reports errors and cle
   }
 
   SUBCASE("a stream that has failed before, whatever it still holds") {
-    std::ostringstream saved;
-    tcapi::save(ctx, sample, saved);
-    std::istringstream in(saved.str());
+    std::istringstream in(saved_sample());
     in.setstate(std::ios::failbit);
     const std::string message
         = thrown_message<std::runtime_error>([&] { tcapi::load<SaveTensor>(ctx, in); });
@@ -659,9 +678,7 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load from a stream reports errors and cle
   }
 
   SUBCASE("a temporary file that fills partway") {
-    std::ostringstream saved;
-    tcapi::save(ctx, sample, saved);
-    std::istringstream in(saved.str());
+    std::istringstream in(saved_sample());
     const std::string message = message_at_size_limit([&] { tcapi::load<SaveTensor>(ctx, in); });
     check_contains(message, {"failed while writing to temporary file"});
   }
@@ -693,6 +710,25 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save through a symbolic link replaces its
         = thrown_message<std::runtime_error>([&] { tcapi::save(ctx, sample, link); });
     check_contains(message, {"could not open file for writing", link.string()});
     check_only_entry(dir.path(), "link.ten");
+    return;
+  }
+
+  // Each link's text is read from the directory that holds the link.
+  SUBCASE("a chain of relative and absolute links through another directory") {
+    const auto links = dir.path() / "links";
+    std::filesystem::create_directory(links);
+    std::filesystem::create_symlink("links/first", link);
+    std::filesystem::create_symlink("../second", links / "first");
+    std::filesystem::create_symlink(real_file, dir.path() / "second");
+    write_file(real_file, "old");
+
+    tcapi::save(ctx, sample, link);
+
+    CHECK(std::filesystem::is_symlink(link));
+    CHECK(std::filesystem::is_symlink(links / "first"));
+    CHECK(std::filesystem::is_symlink(dir.path() / "second"));
+    CHECK_FALSE(std::filesystem::is_symlink(real_file));
+    check_real_sample(ctx, tcapi::load<SaveTensor>(ctx, real_file));
     return;
   }
 
@@ -760,8 +796,7 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save writes to a device or a pipe in plac
 
   // On Linux /dev/fd/<n> is a symbolic link whose text names no file.
   SUBCASE("a pipe named by its descriptor") {
-    std::ostringstream expected;
-    tcapi::save(ctx, sample, expected);
+    const std::string expected = saved_sample();
     std::array<int, 2> ends{};
     REQUIRE(::pipe(ends.data()) == 0);
     // The sample fits in the pipe's buffer, so the save does not wait for a reader.
@@ -780,7 +815,7 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save writes to a device or a pipe in plac
     CHECK(message.empty());
     REQUIRE(count >= 0);
     received.resize(static_cast<std::size_t>(count));
-    CHECK(received == expected.str());
+    CHECK(received == expected);
   }
 }
 

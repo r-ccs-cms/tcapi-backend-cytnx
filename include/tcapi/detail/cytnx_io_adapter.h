@@ -292,7 +292,7 @@ namespace tcapi::detail {
   inline std::filesystem::path resolve_save_target(const std::filesystem::path& path) {
     constexpr int kMaxSymlinkHops = 40;
     std::filesystem::path resolved = path;
-    for (int hop = 0; hop < kMaxSymlinkHops; ++hop) {
+    for (int hop = 0; hop <= kMaxSymlinkHops; ++hop) {
       std::error_code ec;
       const auto st = std::filesystem::symlink_status(resolved, ec);
       if (st.type() != std::filesystem::file_type::symlink) {
