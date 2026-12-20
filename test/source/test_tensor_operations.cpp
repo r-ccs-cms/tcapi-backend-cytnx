@@ -648,8 +648,8 @@ TEST_CASE("TCAPI Stack Operations") {
   }
 
   SUBCASE("Error handling: empty tensor list") {
-    tcapi::List<tcapi::CRef<Ten>> empty_tensors = {};
-    CHECK_THROWS_AS(tcapi::stack(ctx, empty_tensors, 0), std::invalid_argument);
+    CHECK_THROWS_WITH_AS(tcapi::stack<Ten>(ctx, {}, 0), "Cannot stack empty list of tensors",
+                         std::invalid_argument);
   }
 
   SUBCASE("Error handling: mismatched tensor shapes") {
@@ -710,6 +710,11 @@ TEST_CASE("TCAPI Concatenate Operations") {
     auto b = tcapi::zeros<Ten>(ctx, {2, 4});
     auto out = tcapi::concatenate<Ten>(ctx, {std::cref(a), std::cref(b)}, 1);
     CHECK(tcapi::shape(ctx, out) == tcapi::shape_t<Ten>{2, 7});
+  }
+
+  SUBCASE("Error handling: empty tensor list") {
+    CHECK_THROWS_WITH_AS(tcapi::concatenate<Ten>(ctx, {}, 0),
+                         "Cannot concatenate empty list of tensors", std::invalid_argument);
   }
 
   SUBCASE("Error handling: default-constructed inputs") {
