@@ -17,6 +17,10 @@
 #include "diagonal_check.h"
 #include "matrix_fill.h"
 
+using tcapi_test::lazily_transposed;
+using tcapi_test::matrix_from;
+using tcapi_test::require_diagonal;
+
 namespace {
 
   // Calls f(i, j) for every coordinate of a {2, 3} tensor.

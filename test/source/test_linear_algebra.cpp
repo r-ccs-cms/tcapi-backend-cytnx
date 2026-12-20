@@ -11,6 +11,8 @@
 #include "detected.h"
 #include "diagonal_check.h"
 
+using tcapi_test::require_diagonal;
+
 TEST_CASE("TCAPI Eigenvalue - invalid num_of_bds_as_row") {
   tcapi::context_handle_t<tcapi::CytnxTensor<cytnx::cytnx_complex128>> ctx;
   tcapi::create_context(ctx);

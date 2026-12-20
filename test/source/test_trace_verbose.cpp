@@ -20,6 +20,8 @@
 
 #include "cerr_capture.h"
 
+using tcapi_test::CerrCapture;
+
 namespace {
 
   using Tensor = tcapi::CytnxTensor<cytnx::cytnx_double>;
