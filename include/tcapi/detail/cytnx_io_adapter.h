@@ -89,9 +89,9 @@ namespace tcapi::detail {
     return dir;
   }
 
-  // A fresh private directory created exclusively with mkdtemp and removed
-  // with its contents on destruction, so temporary files are neither shared
-  // across calls or processes nor left behind on failure.
+  // A fresh private directory created exclusively with mkdtemp, so no other
+  // call or process uses its files. The destructor removes it with its
+  // contents and ignores an error in doing so.
   class TempDir {
   public:
     TempDir(const std::filesystem::path& parent, std::string_view prefix,
@@ -132,8 +132,8 @@ namespace tcapi::detail {
   // holds failbit.
   inline std::streamsize read_block(std::istream& in, std::vector<char>& block,
                                     const CopyMessages& messages) {
-    // A stream without a buffer is bad as well.
-    if (in.bad()) {
+    // A stream without a buffer has badbit set, so it fails here too.
+    if (in.fail()) {
       throw std::runtime_error(messages.read_failed);
     }
     try {
@@ -145,10 +145,10 @@ namespace tcapi::detail {
     }
   }
 
-  // Copies every byte from `in` to `out` in fixed-size blocks so short writes
-  // and mid-stream read errors are both detected; inserting in.rdbuf() fails
-  // only when it transfers nothing. Rejects an empty source because a saved
-  // tensor is never empty.
+  // Copies what is left in `in` to `out` block by block, so that a write that stops partway is
+  // reported; inserting in.rdbuf() would report it only if no byte went through. A read error is
+  // reported when the stream's buffer throws it; libc++'s std::filebuf instead reports one as the
+  // end of the file. Rejects an empty source because a saved tensor is never empty.
   inline void copy_stream(std::istream& in, std::ostream& out, const CopyMessages& messages) {
     std::vector<char> block(std::size_t{1} << 16U);
     std::streamsize copied = 0;
@@ -242,13 +242,17 @@ namespace tcapi::detail {
     }
   }
 
+  inline std::string cannot_open_message(const std::filesystem::path& path) {
+    return "tcapi::save could not open file for writing: " + path.string();
+  }
+
   // Opens `path` for writing a tensor, creating any missing parent directories and truncating any
   // file there.
   inline std::fstream open_for_save(const std::filesystem::path& path) {
     ensure_parent_exists(path);
     std::fstream out(path, std::ios::out | std::ios::trunc | std::ios::binary);
     if (!out.is_open()) {
-      throw std::runtime_error("tcapi::save could not open file for writing: " + path.string());
+      throw std::runtime_error(cannot_open_message(path));
     }
     return out;
   }
@@ -296,44 +300,45 @@ namespace tcapi::detail {
       }
       const auto target = std::filesystem::read_symlink(resolved, ec);
       if (ec) {
-        throw std::runtime_error("tcapi::save could not open file for writing: " + path.string()
-                                 + ": " + ec.message());
+        throw std::runtime_error(cannot_open_message(path) + ": " + ec.message());
       }
       resolved = target.is_absolute() ? target : resolved.parent_path() / target;
     }
-    throw std::runtime_error("tcapi::save could not open file for writing: " + path.string()
-                             + ": too many levels of symbolic links");
+    throw std::runtime_error(cannot_open_message(path) + ": too many levels of symbolic links");
   }
 
   // Writes `a` to a temporary file beside the target and renames the finished file into place, so
-  // a failed save leaves an existing file as it was and nothing new behind. A symbolic link stays,
-  // and the file it points to is replaced. A new file gets the permissions the umask gives it, and
-  // a replaced file keeps the ones it had.
+  // a failed save leaves an existing file as it was. A symbolic link stays, and the file it points
+  // to is replaced. A new file gets the permissions the umask gives it, and a replaced file keeps
+  // its read, write and execute permissions. Its owner, group and ACL are those of a new file.
   inline void save_to_path(const cytnx::Tensor& a, const std::filesystem::path& path) {
     ensure_parent_exists(path);
-    const auto target = resolve_save_target(path);
     std::error_code ec;
-    const auto existing = std::filesystem::status(target, ec);
+    const auto existing = std::filesystem::status(path, ec);
+    if (!std::filesystem::status_known(existing)) {
+      throw std::runtime_error(cannot_open_message(path) + ": " + ec.message());
+    }
     const bool replacing = std::filesystem::is_regular_file(existing);
-    if (!replacing && existing.type() != std::filesystem::file_type::not_found) {
+    if (!replacing && std::filesystem::exists(existing)) {
       // A device or a pipe holds no contents to keep, and renaming a file over it would remove it.
-      // Opening a directory fails, which open_for_save reports.
+      // This comes before the link is followed by its text, because a link in Linux's /proc/self/fd
+      // to a pipe holds no path. Opening a directory fails, which open_for_save reports.
       auto out = open_for_save(path);
       write_and_close(a, out, path);
       return;
     }
+    const auto target = resolve_save_target(path);
     // Renaming needs no write permission on the file it replaces, so a write-protected file has to
     // be looked for. Opening for append changes nothing in the file.
     if (replacing && !std::ofstream(target, std::ios::binary | std::ios::app).is_open()) {
-      throw std::runtime_error("tcapi::save could not open file for writing: " + path.string());
+      throw std::runtime_error(cannot_open_message(path));
     }
 
-    const TempDir tmp_dir(target.parent_path(), ".tcapi-save-",
-                          "tcapi::save could not open file for writing: " + path.string());
+    const TempDir tmp_dir(target.parent_path(), ".tcapi-save-", cannot_open_message(path));
     const auto tmp_file = tmp_dir.path() / "tensor";
     std::fstream out(tmp_file, std::ios::out | std::ios::trunc | std::ios::binary);
     if (!out.is_open()) {
-      throw std::runtime_error("tcapi::save could not open file for writing: " + path.string());
+      throw std::runtime_error(cannot_open_message(path));
     }
     write_and_close(a, out, path);
 

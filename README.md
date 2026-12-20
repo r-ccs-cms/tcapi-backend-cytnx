@@ -183,7 +183,7 @@ A plain `std::move` also compiles, but the moved-from tensor keeps sharing stora
 
 `tcapi::save` writes exactly the file its path names, with or without an extension; unlike `cytnx::Tensor::Save`, it appends no `.cytn` to a path without one. `tcapi::load` therefore reads a tensor back from the same path it was saved to.
 
-`tcapi::save` to a path writes a temporary file beside the target and renames it into place once it is complete, so a failed save leaves an existing file as it was. This needs write permission on the directory as well as on an existing file. A replaced file keeps its permissions, and a symbolic link stays and has its target replaced. A path that names a device or a pipe is written to directly. Saving a default-constructed tensor throws `std::runtime_error` before anything is written.
+`tcapi::save` to a path writes a temporary file beside the target and renames it into place once it is complete, so a failed save leaves an existing file as it was. This needs write permission on the directory as well as on an existing file, and fails for a file that cannot be replaced, such as one that is itself a mount point. A replaced file keeps its read, write and execute permissions, but it is a new file: its owner, group and access control list are those of a newly created one, and other hard links keep the old contents. A symbolic link stays and has its target replaced. A path that names a device or a pipe is written to directly. Saving a default-constructed tensor throws `std::runtime_error` before anything is written.
 
 ### Verbose Output
 

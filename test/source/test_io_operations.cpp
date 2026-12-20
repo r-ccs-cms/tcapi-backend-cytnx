@@ -1,17 +1,20 @@
 #include <doctest/doctest.h>
 #include <tcapi/tcapi.h>
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <csignal>
 #include <cstddef>
 #include <cytnx.hpp>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <ios>
 #include <iterator>
+#include <new>
 #include <random>
 #include <sstream>
 #include <stdexcept>
@@ -24,6 +27,7 @@
 #  include <stdlib.h>
 #  include <sys/resource.h>
 #  include <sys/stat.h>
+#  include <unistd.h>
 #endif
 
 #include <tcapict/fixture.h>
@@ -182,6 +186,10 @@ namespace {
 
   private:
     std::string prefix_;
+  };
+
+  struct OutOfMemoryBuffer : std::streambuf {
+    int_type underflow() override { throw std::bad_alloc{}; }
   };
 
   // A stream buffer that throws WriteRefused on every write. A stream catches
@@ -411,6 +419,20 @@ namespace {
     bool active_ = false;
   };
 
+  // The message of the std::runtime_error `f` throws while no file may grow
+  // past 16 bytes, fewer than the header alone of a saved tensor takes.
+  template <typename F> std::string message_at_size_limit(F&& f) {
+    bool limited = false;
+    std::string message;
+    {
+      const FileSizeLimit limit(16);
+      limited = limit.active();
+      message = thrown_message<std::runtime_error>(std::forward<F>(f));
+    }
+    REQUIRE(limited);
+    return message;
+  }
+
   // Points TMPDIR, the first variable std::filesystem::temp_directory_path
   // reads, at `dir` while in scope, and restores its previous value after.
   class TemporaryDirectoryOverride {
@@ -493,18 +515,9 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save names a path it could not fully writ
   const auto target = dir.path() / "x.ten";
   std::ostringstream out;
 
-  bool limited = false;
-  std::string to_path;
-  std::string to_stream;
-  {
-    // Smaller than any saved tensor, whose header alone is longer.
-    const FileSizeLimit limit(16);
-    limited = limit.active();
-    to_path = thrown_message<std::runtime_error>([&] { tcapi::save(ctx, sample, target); });
-    to_stream = thrown_message<std::runtime_error>([&] { tcapi::save(ctx, sample, out); });
-  }
+  const std::string to_path = message_at_size_limit([&] { tcapi::save(ctx, sample, target); });
+  const std::string to_stream = message_at_size_limit([&] { tcapi::save(ctx, sample, out); });
 
-  REQUIRE(limited);
   check_contains(to_path, {"failed while writing", target.string()});
   check_contains(to_stream, {"failed while writing"});
   CHECK(out.str().empty());
@@ -546,7 +559,7 @@ TEST_CASE("write_and_close passes other exceptions through") {
   CHECK_FALSE(out.is_open());
 }
 
-TEST_CASE_FIXTURE(SaveFixture, "tcapi::load rejects invalid paths before reading") {
+TEST_CASE_FIXTURE(SaveFixture, "tcapi::load names a path that holds no tensor") {
   const ScratchDir dir("tcapi_test_load_invalid_paths");
 
   SUBCASE("a path that does not hold a tensor") {
@@ -566,6 +579,19 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load rejects invalid paths before reading
     // The order follows the magic number and the format version, 4 bytes each.
     bytes.replace(8, 8, 8, '\xff');
     write_file(path, bytes);
+    const std::string message
+        = thrown_message<std::runtime_error>([&] { tcapi::load<SaveTensor>(ctx, path); });
+    check_contains(message, {"failed to read", path.string()});
+  }
+
+  SUBCASE("a file that cannot be opened") {
+    const auto path = dir.path() / "unreadable.ten";
+    tcapi::save(ctx, sample, path);
+    std::filesystem::permissions(path, std::filesystem::perms::none);
+    if (std::ifstream(path).is_open()) {
+      MESSAGE("Skipping: this user can read a file without read permission");
+      return;
+    }
     const std::string message
         = thrown_message<std::runtime_error>([&] { tcapi::load<SaveTensor>(ctx, path); });
     check_contains(message, {"failed to read", path.string()});
@@ -609,6 +635,22 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load from a stream reports errors and cle
     check_contains(message, {"failed while reading from the stream"});
   }
 
+  SUBCASE("a stream that has failed before, whatever it still holds") {
+    std::ostringstream saved;
+    tcapi::save(ctx, sample, saved);
+    std::istringstream in(saved.str());
+    in.setstate(std::ios::failbit);
+    const std::string message
+        = thrown_message<std::runtime_error>([&] { tcapi::load<SaveTensor>(ctx, in); });
+    check_contains(message, {"failed while reading from the stream"});
+  }
+
+  SUBCASE("a source stream that runs out of memory") {
+    OutOfMemoryBuffer exhausted;
+    std::istream in(&exhausted);
+    CHECK_THROWS_AS(tcapi::load<SaveTensor>(ctx, in), std::bad_alloc);
+  }
+
   SUBCASE("a stream that does not hold a tensor") {
     std::istringstream in("not a cytnx tensor");
     const std::string message
@@ -620,14 +662,7 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load from a stream reports errors and cle
     std::ostringstream saved;
     tcapi::save(ctx, sample, saved);
     std::istringstream in(saved.str());
-    bool limited = false;
-    std::string message;
-    {
-      const FileSizeLimit limit(16);
-      limited = limit.active();
-      message = thrown_message<std::runtime_error>([&] { tcapi::load<SaveTensor>(ctx, in); });
-    }
-    REQUIRE(limited);
+    const std::string message = message_at_size_limit([&] { tcapi::load<SaveTensor>(ctx, in); });
     check_contains(message, {"failed while writing to temporary file"});
   }
 
@@ -640,15 +675,8 @@ TEST_CASE_FIXTURE(SaveFixture,
   const auto target = dir.path() / "keep.ten";
   write_file(target, "original contents");
 
-  bool limited = false;
-  std::string message;
-  {
-    const FileSizeLimit limit(16);
-    limited = limit.active();
-    message = thrown_message<std::runtime_error>([&] { tcapi::save(ctx, sample, target); });
-  }
+  const std::string message = message_at_size_limit([&] { tcapi::save(ctx, sample, target); });
 
-  REQUIRE(limited);
   check_contains(message, {"failed while writing", target.string()});
   CHECK(file_bytes(target) == "original contents");
   check_only_entry(dir.path(), "keep.ten");
@@ -700,10 +728,60 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save leaves a write-protected file alone"
   check_only_entry(dir.path(), "protected.ten");
 }
 
-// Renaming a file over a device would fail, or remove the device.
-TEST_CASE_FIXTURE(SaveFixture, "tcapi::save writes to a device in place") {
-  CHECK_NOTHROW(tcapi::save(ctx, sample, "/dev/null"));
-  CHECK(std::filesystem::is_character_file("/dev/null"));
+// The temporary file of a path save goes into the target's directory.
+TEST_CASE_FIXTURE(SaveFixture, "tcapi::save needs write permission on the directory") {
+  const ScratchDir dir("tcapi_test_save_protected_directory");
+  const auto parent = dir.path() / "sub";
+  const auto target = parent / "x.ten";
+  std::filesystem::create_directory(parent);
+  write_file(target, "original contents");
+  std::filesystem::permissions(
+      parent, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+  if (std::ofstream(parent / "probe").is_open()) {
+    MESSAGE("Skipping: this user can write to a write-protected directory");
+    return;
+  }
+
+  const std::string message
+      = thrown_message<std::runtime_error>([&] { tcapi::save(ctx, sample, target); });
+  // Restored before any check, so that ScratchDir can remove the directory.
+  std::filesystem::permissions(parent, std::filesystem::perms::owner_all);
+  check_contains(message, {"could not open file for writing", target.string()});
+  CHECK(file_bytes(target) == "original contents");
+  check_only_entry(parent, "x.ten");
+}
+
+// Renaming a file over a device or a pipe would fail, or remove it.
+TEST_CASE_FIXTURE(SaveFixture, "tcapi::save writes to a device or a pipe in place") {
+  SUBCASE("a device") {
+    CHECK_NOTHROW(tcapi::save(ctx, sample, "/dev/null"));
+    CHECK(std::filesystem::is_character_file("/dev/null"));
+  }
+
+  // On Linux /dev/fd/<n> is a symbolic link whose text names no file.
+  SUBCASE("a pipe named by its descriptor") {
+    std::ostringstream expected;
+    tcapi::save(ctx, sample, expected);
+    std::array<int, 2> ends{};
+    REQUIRE(::pipe(ends.data()) == 0);
+    // The sample fits in the pipe's buffer, so the save does not wait for a reader.
+    const std::string message = [&]() -> std::string {
+      try {
+        tcapi::save(ctx, sample, "/dev/fd/" + std::to_string(ends[1]));
+        return {};
+      } catch (const std::exception& e) {
+        return e.what();
+      }
+    }();
+    ::close(ends[1]);
+    std::string received(4096, '\0');
+    const auto count = ::read(ends[0], received.data(), received.size());
+    ::close(ends[0]);
+    CHECK(message.empty());
+    REQUIRE(count >= 0);
+    received.resize(static_cast<std::size_t>(count));
+    CHECK(received == expected.str());
+  }
 }
 
 TEST_CASE_FIXTURE(SaveFixture,
