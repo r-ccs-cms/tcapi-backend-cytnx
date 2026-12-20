@@ -164,8 +164,8 @@ namespace {
 
   struct ReadFailed {};
 
-  // A stream buffer that serves an initial prefix of bytes and fails on the
-  // next read, causing std::istream to set badbit.
+  // A stream buffer that serves an initial prefix of bytes and throws
+  // ReadFailed on the next read.
   class FailingInputBuffer : public std::streambuf {
   public:
     explicit FailingInputBuffer(std::string prefix) : prefix_(std::move(prefix)) {
@@ -296,8 +296,14 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save and tcapi::load round-trip through s
   }
   CHECK(printed.empty());
 
+  // std::istream::read sets failbit when it reaches the end, so a load that
+  // used it would throw here, or leave the stream failed.
   std::istringstream in(out.str());
-  check_real_sample(ctx, tcapi::load<SaveTensor>(ctx, in));
+  in.exceptions(std::ios::failbit | std::ios::badbit);
+  SaveTensor loaded;
+  REQUIRE_NOTHROW(loaded = tcapi::load<SaveTensor>(ctx, in));
+  check_real_sample(ctx, loaded);
+  CHECK_FALSE(in.fail());
 }
 
 // A tensor larger than the block the stream save copies in reaches the stream
@@ -551,6 +557,20 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load rejects invalid paths before reading
     check_contains(message, {"failed to read", path.string()});
   }
 
+  // An order too large for a std::vector makes it throw std::length_error,
+  // which is not a cytnx::error.
+  SUBCASE("a tensor whose order is corrupt") {
+    const auto path = dir.path() / "corrupt.ten";
+    tcapi::save(ctx, sample, path);
+    std::string bytes = file_bytes(path);
+    // The order follows the magic number and the format version, 4 bytes each.
+    bytes.replace(8, 8, 8, '\xff');
+    write_file(path, bytes);
+    const std::string message
+        = thrown_message<std::runtime_error>([&] { tcapi::load<SaveTensor>(ctx, path); });
+    check_contains(message, {"failed to read", path.string()});
+  }
+
   SUBCASE("a directory") {
     const auto target = dir.path() / "subdir";
     std::filesystem::create_directory(target);
@@ -638,7 +658,19 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save through a symbolic link replaces its
   const ScratchDir dir("tcapi_test_save_symlink");
   const auto real_file = dir.path() / "real.ten";
   const auto link = dir.path() / "link.ten";
-  write_file(real_file, "old");
+
+  SUBCASE("a link to itself") {
+    std::filesystem::create_symlink("link.ten", link);
+    const std::string message
+        = thrown_message<std::runtime_error>([&] { tcapi::save(ctx, sample, link); });
+    check_contains(message, {"could not open file for writing", link.string()});
+    check_only_entry(dir.path(), "link.ten");
+    return;
+  }
+
+  SUBCASE("a target that exists") { write_file(real_file, "old"); }
+  SUBCASE("a target that does not exist") {}
+
   std::filesystem::create_symlink("real.ten", link);
 
   tcapi::save(ctx, sample, link);

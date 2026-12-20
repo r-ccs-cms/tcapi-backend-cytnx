@@ -46,9 +46,10 @@ namespace tcapi {
    * @param strg Storage object to load from
    * @return TenT Loaded tensor
    * @throws std::runtime_error when a path does not exist or does not name a regular file (such
-   * as a directory or FIFO), when reading fails, or when the stored data is not a valid tensor;
-   * the message names the path, or "the stream" for a stream load. An exception the source stream
-   * itself throws, or a std::bad_alloc, passes through unchanged.
+   * as a directory or FIFO), when the source stream fails or is empty, or when Cytnx rejects the
+   * stored data; the message names the path, or "the stream" for a stream load. A std::bad_alloc
+   * passes through unchanged. Cytnx does not notice that a file ends early, so loading a truncated
+   * tensor can return wrong elements instead of throwing.
    * @throws std::runtime_error when the stored tensor's dtype is not the one the element type of
    * TenT maps to
    */
@@ -69,7 +70,7 @@ namespace tcapi {
    * forwarding reference TCAPI V1 declares
    * @throws std::runtime_error when `a` is default-constructed, before anything is written
    * @throws std::runtime_error when the save cannot otherwise be completed; for a path, the message
-   * names the file and any existing file at the path is left unchanged. An exception the
+   * names the file and an existing regular file is left unchanged. An exception the
    * destination stream itself throws, or a std::bad_alloc, passes through unchanged.
    */
   template <typename TenT, typename Storage>

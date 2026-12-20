@@ -5,6 +5,7 @@
 #include <cytnx.hpp>
 #include <filesystem>
 #include <fstream>
+#include <new>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -125,22 +126,38 @@ namespace tcapi::detail {
     const char* empty_source;
   };
 
+  // Fills `block` from `in` and returns how many bytes it read, 0 at the end. It reads from the
+  // stream's buffer because std::istream::read sets failbit on a last block that is not full, which
+  // would leave the caller's stream failed after a complete copy, or throw if its exception mask
+  // holds failbit.
+  inline std::streamsize read_block(std::istream& in, std::vector<char>& block,
+                                    const CopyMessages& messages) {
+    // A stream without a buffer is bad as well.
+    if (in.bad()) {
+      throw std::runtime_error(messages.read_failed);
+    }
+    try {
+      return in.rdbuf()->sgetn(block.data(), static_cast<std::streamsize>(block.size()));
+    } catch (const std::bad_alloc&) {
+      throw;
+    } catch (...) {
+      throw std::runtime_error(messages.read_failed);
+    }
+  }
+
   // Copies every byte from `in` to `out` in fixed-size blocks so short writes
   // and mid-stream read errors are both detected; inserting in.rdbuf() fails
   // only when it transfers nothing. Rejects an empty source because a saved
   // tensor is never empty.
   inline void copy_stream(std::istream& in, std::ostream& out, const CopyMessages& messages) {
-    std::vector<char> buffer(std::size_t{1} << 16U);
+    std::vector<char> block(std::size_t{1} << 16U);
     std::streamsize copied = 0;
-    while (in.read(buffer.data(), static_cast<std::streamsize>(buffer.size())) || in.gcount() > 0) {
-      out.write(buffer.data(), in.gcount());
+    while (const std::streamsize count = read_block(in, block, messages)) {
+      out.write(block.data(), count);
       if (!out) {
         throw std::runtime_error(messages.write_failed);
       }
-      copied += in.gcount();
-    }
-    if (in.bad()) {
-      throw std::runtime_error(messages.read_failed);
+      copied += count;
     }
     if (copied == 0) {
       throw std::runtime_error(messages.empty_source);
@@ -196,7 +213,8 @@ namespace tcapi::detail {
 
     try {
       return cytnx::Tensor::Load(path.string());
-    } catch (const cytnx::error& e) {
+    } catch (const std::logic_error& e) {
+      // A cytnx::error, or the std::length_error a std::vector throws for a corrupt order.
       throw std::runtime_error("tcapi::load failed to read " + source + ": " + e.what());
     }
   }
@@ -310,8 +328,7 @@ namespace tcapi::detail {
       throw std::runtime_error("tcapi::save could not open file for writing: " + path.string());
     }
 
-    const auto parent = target.parent_path();
-    const TempDir tmp_dir(parent.empty() ? std::filesystem::path(".") : parent, ".tcapi-save-",
+    const TempDir tmp_dir(target.parent_path(), ".tcapi-save-",
                           "tcapi::save could not open file for writing: " + path.string());
     const auto tmp_file = tmp_dir.path() / "tensor";
     std::fstream out(tmp_file, std::ios::out | std::ios::trunc | std::ios::binary);
