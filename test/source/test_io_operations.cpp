@@ -493,6 +493,22 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save reports a stream that fails") {
   CHECK(std::filesystem::is_empty(private_temporary.path()));
 }
 
+// Two stream loads or saves that run at once must not share a file.
+TEST_CASE("each TempFile has a directory of its own and removes it") {
+  const ScratchDir private_temporary("tcapi_test_temp_file");
+  const TemporaryDirectoryOverride redirect(private_temporary.path());
+  {
+    const tcapi::detail::TempFile first("first");
+    const tcapi::detail::TempFile second("second");
+    CHECK(first.path().parent_path() != second.path().parent_path());
+    write_file(first.path(), "1");
+    write_file(second.path(), "2");
+    CHECK(file_bytes(first.path()) == "1");
+    CHECK(file_bytes(second.path()) == "2");
+  }
+  CHECK(std::filesystem::is_empty(private_temporary.path()));
+}
+
 // When the temporary directory is not usable, the stream save fails without
 // writing to the stream or touching unrelated files.
 TEST_CASE_FIXTURE(SaveFixture, "tcapi::save to a stream removes nothing it did not create") {

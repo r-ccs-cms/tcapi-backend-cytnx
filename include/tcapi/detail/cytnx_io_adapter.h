@@ -80,13 +80,15 @@ namespace tcapi::detail {
     }
   }
 
-  // A fresh private directory under the system's temporary directory, created
-  // exclusively with mkdtemp, so no other call or process uses its files. The
-  // destructor removes it with its contents and ignores an error in doing so.
-  // `operation` names the calling function in the messages.
-  class TempDir {
+  // The path of a temporary file, alone in a fresh private directory that mkdtemp
+  // creates exclusively in the system's temporary directory, so no other call or
+  // process uses it. The caller creates the file. The destructor removes the file
+  // and the directory and ignores an error in doing so; it uses remove, which,
+  // unlike remove_all, throws nothing. `operation` names the calling function in
+  // the messages.
+  class TempFile {
   public:
-    explicit TempDir(const std::string& operation) {
+    explicit TempFile(const std::string& operation) {
       std::error_code ec;
       const auto parent = std::filesystem::temp_directory_path(ec);
       if (ec) {
@@ -99,22 +101,25 @@ namespace tcapi::detail {
         throw std::runtime_error(operation
                                  + " failed to create temporary directory: " + ec.message());
       }
-      path_ = name;
+      directory_ = name;
+      path_ = directory_ / "tensor.cytn";
     }
 
-    TempDir(const TempDir&) = delete;
-    TempDir& operator=(const TempDir&) = delete;
-    TempDir(TempDir&&) = delete;
-    TempDir& operator=(TempDir&&) = delete;
+    TempFile(const TempFile&) = delete;
+    TempFile& operator=(const TempFile&) = delete;
+    TempFile(TempFile&&) = delete;
+    TempFile& operator=(TempFile&&) = delete;
 
-    ~TempDir() {
+    ~TempFile() {
       std::error_code ec;
-      std::filesystem::remove_all(path_, ec);
+      std::filesystem::remove(path_, ec);
+      std::filesystem::remove(directory_, ec);
     }
 
     [[nodiscard]] const std::filesystem::path& path() const { return path_; }
 
   private:
+    std::filesystem::path directory_;
     std::filesystem::path path_;
   };
 
@@ -327,10 +332,9 @@ namespace tcapi::detail {
         // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): binds a temporary stream as well, and reads from strg without moving from it
         StorageLike&& strg, CytnxTensor<ElemT>& a) {
       (void)ctx;
-      const TempDir tmp_dir("tcapi::load");
-      const auto tmp_path = tmp_dir.path() / "tensor.cytn";
-      copy_stream_to_file(strg, tmp_path);
-      auto loaded = load_from_path(tmp_path, "the stream");
+      const TempFile tmp("tcapi::load");
+      copy_stream_to_file(strg, tmp.path());
+      auto loaded = load_from_path(tmp.path(), "the stream");
       require_loaded_dtype<ElemT>(loaded, "the stream");
       a.backend = std::move(loaded);
     }
@@ -374,11 +378,10 @@ namespace tcapi::detail {
                                                      StorageLike& strg) {
       (void)ctx;
       require_savable(a.backend, "a stream");
-      const TempDir tmp_dir("tcapi::save");
-      const auto tmp_path = tmp_dir.path() / "tensor.cytn";
-      auto tmp_out = open_for_save(tmp_path);
-      write_and_close(a.backend, tmp_out, tmp_path);
-      copy_file_to_stream(tmp_path, strg);
+      const TempFile tmp("tcapi::save");
+      auto tmp_out = open_for_save(tmp.path());
+      write_and_close(a.backend, tmp_out, tmp.path());
+      copy_file_to_stream(tmp.path(), strg);
     }
   };
 
