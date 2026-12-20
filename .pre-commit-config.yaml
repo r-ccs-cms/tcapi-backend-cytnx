@@ -30,7 +30,7 @@ repos:
   # Both hooks read .cxx-check-hooks.toml. The manual stage runs them by hand:
   #   pre-commit run clang-tidy-baseline --hook-stage manual
   - repo: https://github.com/ultimatile/cxx-check-hooks
-    rev: 69677c52da9eba50dfc8c578ff6dc6a3846baa40
+    rev: 4a5c4f46915fd575dbae53d8791b34cc277b3743
     hooks:
       # The requirement pins clang-tidy: pre-commit installs that PyPI wheel
       # for the hook, and its LLVM release, the first three parts of its
