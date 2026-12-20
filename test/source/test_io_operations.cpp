@@ -513,6 +513,27 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save to a stream removes nothing it did n
   check_only_entry(private_temporary.path(), "not_a_dir");
 }
 
+TEST_CASE_FIXTURE(SaveFixture, "a stream needs a temporary directory it can write to") {
+  const ScratchDir private_temporary("tcapi_test_unwritable_temporary");
+  const TemporaryDirectoryOverride redirect(private_temporary.path());
+  std::istringstream in(saved_sample());
+  std::ostringstream out;
+  std::filesystem::permissions(private_temporary.path(), std::filesystem::perms::owner_read
+                                                             | std::filesystem::perms::owner_exec);
+  if (std::ofstream(private_temporary.path() / "probe").is_open()) {
+    MESSAGE("Skipping: this user can write to a write-protected directory");
+    return;
+  }
+
+  const std::string from_save
+      = thrown_message<std::runtime_error>([&] { tcapi::save(ctx, sample, out); });
+  const std::string from_load
+      = thrown_message<std::runtime_error>([&] { tcapi::load<SaveTensor>(ctx, in); });
+  check_contains(from_save, {"tcapi::save failed to create temporary directory"});
+  check_contains(from_load, {"tcapi::load failed to create temporary directory"});
+  CHECK(out.str().empty());
+}
+
 // A save whose write fails partway reports it, naming the file, and a stream
 // save removes its temporary and passes nothing on.
 TEST_CASE_FIXTURE(SaveFixture, "tcapi::save names a path it could not fully write") {
@@ -719,7 +740,7 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save through a symbolic link replaces its
     std::filesystem::create_directory(links);
     std::filesystem::create_symlink("links/first", link);
     std::filesystem::create_symlink("../second", links / "first");
-    std::filesystem::create_symlink(real_file, dir.path() / "second");
+    std::filesystem::create_symlink(std::filesystem::absolute(real_file), dir.path() / "second");
     write_file(real_file, "old");
 
     tcapi::save(ctx, sample, link);
@@ -743,6 +764,21 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save through a symbolic link replaces its
   CHECK(std::filesystem::read_symlink(link) == "real.ten");
   check_real_sample(ctx, tcapi::load<SaveTensor>(ctx, real_file));
   CHECK(std::distance(std::filesystem::directory_iterator(dir.path()), {}) == 2);
+}
+
+// Linux follows at most 40 links in a path and macOS 32. resolve_save_target
+// looks at one link at a time, so its own limit is tested on both.
+TEST_CASE("resolve_save_target follows 40 links and no more") {
+  const ScratchDir dir("tcapi_test_resolve_links");
+  const auto link = [&](int i) { return dir.path() / std::to_string(i); };
+  for (int i = 1; i <= 41; ++i) {
+    std::filesystem::create_symlink(std::to_string(i - 1), link(i));
+  }
+
+  CHECK(tcapi::detail::resolve_save_target(link(40)) == link(0));
+  const std::string message
+      = thrown_message<std::runtime_error>([&] { tcapi::detail::resolve_save_target(link(41)); });
+  check_contains(message, {"too many levels of symbolic links", link(41).string()});
 }
 
 // Renaming a file into place needs no permission on the file it replaces, so without a check a

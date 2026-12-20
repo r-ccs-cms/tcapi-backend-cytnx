@@ -1,5 +1,7 @@
 #pragma once
 
+#include <unistd.h>
+
 #include <cerrno>
 #include <cstddef>
 #include <cytnx.hpp>
@@ -13,10 +15,8 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-#ifdef __APPLE__
-#  include <unistd.h>
-#else
+#ifndef __APPLE__
+// Declares mkdtemp, which macOS declares in <unistd.h>.
 #  include <stdlib.h>
 #endif
 
@@ -329,8 +329,8 @@ namespace tcapi::detail {
     }
     const auto target = resolve_save_target(path);
     // Renaming needs no write permission on the file it replaces, so a write-protected file has to
-    // be looked for. Opening for append changes nothing in the file.
-    if (replacing && !std::ofstream(target, std::ios::binary | std::ios::app).is_open()) {
+    // be looked for.
+    if (replacing && ::access(target.c_str(), W_OK) != 0) {
       throw std::runtime_error(cannot_open_message(path));
     }
 
@@ -342,9 +342,13 @@ namespace tcapi::detail {
     }
     write_and_close(a, out, path);
 
-    if (replacing) {
-      std::filesystem::permissions(tmp_file, existing.permissions() & std::filesystem::perms::all,
-                                   ec);
+    const auto wanted = existing.permissions() & std::filesystem::perms::all;
+    // Skipped when nothing changes, because some file systems, such as a FAT volume mounted for
+    // another user, refuse every change of permissions.
+    if (replacing
+        && (std::filesystem::status(tmp_file, ec).permissions() & std::filesystem::perms::all)
+               != wanted) {
+      std::filesystem::permissions(tmp_file, wanted, ec);
       if (ec) {
         throw std::runtime_error("tcapi::save failed to set permissions on " + path.string() + ": "
                                  + ec.message());
