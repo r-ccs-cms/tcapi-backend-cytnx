@@ -73,6 +73,15 @@ namespace tcapi {
       return text + "}";
     }
 
+    /// Throws std::invalid_argument when `ins` is empty. An operation on a list
+    /// of tensors takes its result's shape and device from the inputs, so it
+    /// needs at least one.
+    template <typename TenT> void require_nonempty(const List<CRef<TenT>>& ins, const char* what) {
+      if (ins.empty()) {
+        throw std::invalid_argument(std::string("Cannot ") + what + " empty list of tensors");
+      }
+    }
+
     /// Throws std::invalid_argument when some input of `ins` is a
     /// default-constructed tensor, which holds no elements (Cytnx dtype Void).
     /// Its shape is empty, like a zeroth-order tensor's, so require_same_shape
@@ -731,14 +740,12 @@ namespace tcapi {
   // Linear combination (out-of-place)
   template <typename TenT>
   TenT linear_combine(context_handle_t<TenT>& ctx, const List<CRef<TenT>>& ins) {
-    TenT out;
-    if (ins.empty()) {
-      return out;
-    }
+    detail::require_nonempty(ins, "linear_combine");
     detail::require_initialized(ins, "linear_combine");
     detail::require_same_shape(ins, "linear_combine");
     detail::require_same_device(ins, "linear_combine");
 
+    TenT out;
     if (ins.size() == 1) {
       out.backend = ins[0].get().backend.clone();
       return out;
@@ -765,13 +772,10 @@ namespace tcapi {
   template <typename TenT> TenT linear_combine(context_handle_t<TenT>& ctx,
                                                const List<CRef<TenT>>& ins,
                                                const std::vector<elem_t<TenT>>& coefs) {
-    TenT out;
     if (ins.size() != coefs.size()) {
       throw std::invalid_argument("linear_combine: needs one coefficient per input");
     }
-    if (ins.empty()) {
-      return out;
-    }
+    detail::require_nonempty(ins, "linear_combine");
     detail::require_initialized(ins, "linear_combine");
     detail::require_same_shape(ins, "linear_combine");
     detail::require_same_device(ins, "linear_combine");
@@ -779,6 +783,7 @@ namespace tcapi {
     // Accumulate into the first term, a fresh product that shares no storage with any input.
     // It keeps a non-contiguous first input's layout; the result's layout is unspecified, so
     // with later terms the product is made contiguous for speed.
+    TenT out;
     out.backend = ins[0].get().backend * coefs[0];
     if (ins.size() > 1) {
       out.backend.contiguous_();
@@ -1666,9 +1671,7 @@ namespace tcapi {
   template <typename TenT> TenT concatenate(context_handle_t<TenT>& ctx,
                                             const List<CRef<TenT>>& ins,
                                             const bond_idx_t<TenT> concat_bdidx) {
-    if (ins.empty()) {
-      throw std::invalid_argument("Cannot concatenate empty list of tensors");
-    }
+    detail::require_nonempty(ins, "concatenate");
     detail::require_initialized(ins, "concatenate");
     detail::require_same_device(ins, "concatenate");
 
@@ -1742,9 +1745,7 @@ namespace tcapi {
   // Restored from git show b7ecb2a9^:source/tensor_manipulation.cpp
   template <typename TenT> TenT stack(context_handle_t<TenT>& ctx, const List<CRef<TenT>>& ins,
                                       const bond_idx_t<TenT> stack_bdidx) {
-    if (ins.empty()) {
-      throw std::invalid_argument("Cannot stack empty list of tensors");
-    }
+    detail::require_nonempty(ins, "stack");
     detail::require_initialized(ins, "stack");
     detail::require_same_shape(ins, "stack");
     detail::require_same_device(ins, "stack");
