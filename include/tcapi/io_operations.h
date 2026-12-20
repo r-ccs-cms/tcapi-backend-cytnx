@@ -45,6 +45,12 @@ namespace tcapi {
    * @param ctx Context handle for the tensor library
    * @param strg Storage object to load from
    * @return TenT Loaded tensor
+   * @throws std::runtime_error when a path does not exist, does not name a regular file (such as
+   * a directory or FIFO) or cannot be opened, when a source stream has failed before, reports a
+   * read error or is empty, when the temporary copy of a stream cannot be made, or when Cytnx
+   * rejects the stored data. For a path, the message names it. A std::bad_alloc passes through
+   * unchanged. Cytnx does not notice that a file ends early, so loading a truncated or empty file
+   * may not throw. What it does then is undefined; it can return wrong elements, for one.
    * @throws std::runtime_error when the stored tensor's dtype is not the one the element type of
    * TenT maps to
    */
