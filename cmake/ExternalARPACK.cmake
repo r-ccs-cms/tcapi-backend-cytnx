@@ -136,8 +136,10 @@ ExternalProject_Add(arpack-ng-build
   LOG_CONFIGURE ON
   LOG_BUILD ON
 )
-# Configure arpack-ng again when a forwarded setting changes
-ExternalProject_Add_StepDependencies(arpack-ng-build configure "${ARPACK_SETTINGS_FILE}")
+# Configure arpack-ng again when a forwarded setting or the toolchain file changes
+ExternalProject_Add_StepDependencies(arpack-ng-build configure
+  "${ARPACK_SETTINGS_FILE}" ${CMAKE_TOOLCHAIN_FILE}
+)
 
 # Set variables for use by parent project. They are not cached: the next
 # configure would take a cached ARPACK_LIBRARY for an installed ARPACK and skip
