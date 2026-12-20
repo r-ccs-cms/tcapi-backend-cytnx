@@ -273,9 +273,9 @@ TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_do
   const auto value
       = [](std::size_t i, std::size_t j) { return static_cast<double>(3 * i + j + 1); };
   const auto check_reshaped = [&](const Ten& t) {
-    TCAPICT_EXPECT_ELEMS(
-        *this, t, {3, 2}, [](const Coors& c) { return static_cast<double>(2 * c[0] + c[1] + 1); },
-        tcapict::tol_category::exact);
+    const tcapi::shape_t<Ten> shape = {3, 2};
+    TCAPICT_EXPECT_ELEMS(*this, t, shape, tcapict::ramp_over<Ten>(shape, 1.0),
+                         tcapict::tol_category::exact);
   };
   const auto check_transposed = [&](const Ten& t) {
     TCAPICT_EXPECT_ELEMS(
@@ -314,11 +314,12 @@ TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_do
 
   SUBCASE("an error leaves out as it was") {
     const Ten in = matrix_from<Ten>(ctx, 2, 3, value);
-    Ten out = tcapi::copy<Ten>(ctx, in);
+    Ten out = tcapi::fill<Ten>(ctx, {4}, 7.0);
+    const Ten before = tcapi::copy<Ten>(ctx, out);
     CHECK_THROWS(tcapi::reshape<Ten>(ctx, in, {2, 2}, out));
+    check_same_elements(*this, out, before);
     CHECK_THROWS(tcapi::transpose<Ten>(ctx, in, {0, 2}, out));
-    CHECK_FALSE(out.backend.same_data(in.backend));
-    check_same_elements(*this, out, in);
+    check_same_elements(*this, out, before);
   }
 
   SUBCASE("the same tensor as input and output") {
