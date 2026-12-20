@@ -99,7 +99,7 @@ endif()
 # called below, breaks an argument that contains a double quote or a semicolon.
 set(arpack_forwarded_settings)
 foreach(var IN LISTS arpack_forwarded_vars)
-  if(NOT "${${var}}" STREQUAL "")
+  if(DEFINED ${var})
     string(APPEND arpack_forwarded_settings "set(${var} [==[${${var}}]==] CACHE STRING \"\" FORCE)\n")
   endif()
 endforeach()
