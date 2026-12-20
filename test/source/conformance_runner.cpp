@@ -36,8 +36,9 @@ namespace {
       : std::bool_constant<((type_count<Lhs, Rhs...>() == 1) && ...)
                            && ((type_count<Rhs, Lhs...>() == 1) && ...)> {};
 
-  // The types registered above. The registration macros declare nothing that names
-  // the type, so a line added or removed there must be repeated here by hand.
+  // The types registered above. The registration macros name the type only inside
+  // function bodies, where it cannot be read back, so a line added or removed there
+  // must be repeated here by hand.
   using RegisteredTenTypes = std::tuple<CytnxRealF, CytnxRealD, CytnxCplxF, CytnxCplxD>;
 
   static_assert(SameTypeSet<RegisteredTenTypes, tcapi::supported_ten_types_t>::value,
