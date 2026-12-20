@@ -73,8 +73,8 @@ string(REPLACE ";" " " LAPACK_LIBRARIES_STR "${LAPACK_LIBRARIES}")
 # ExternalProject_Add configures arpack-ng in a separate CMake process, which
 # receives only the settings passed to it. Without the ones below it builds for
 # whatever the compilers target by default. CMakeLists.txt has already made
-# CMAKE_TOOLCHAIN_FILE absolute. A toolchain file sets the system name, the
-# processor and the find roots itself, so those are forwarded only without one.
+# CMAKE_TOOLCHAIN_FILE absolute. The system name, the processor and the find
+# roots are left to the toolchain file when there is one.
 set(arpack_forwarded_vars
   CMAKE_TOOLCHAIN_FILE
   CMAKE_SYSROOT
@@ -92,15 +92,16 @@ if(CMAKE_CROSSCOMPILING AND NOT CMAKE_TOOLCHAIN_FILE)
   endforeach()
 endif()
 
-set(arpack_forwarded_args)
+# The settings go through an initial cache file because ExternalProject_Add
+# breaks an argument that contains a double quote or a semicolon.
+set(arpack_forwarded_settings)
 foreach(var IN LISTS arpack_forwarded_vars)
   if(NOT "${${var}}" STREQUAL "")
-    # A semicolon would split the value into several arguments; LIST_SEPARATOR
-    # below turns ^^ back into one.
-    string(REPLACE ";" "^^" value "${${var}}")
-    list(APPEND arpack_forwarded_args "-D${var}=${value}")
+    string(APPEND arpack_forwarded_settings "set(${var} [==[${${var}}]==] CACHE STRING \"\" FORCE)\n")
   endif()
 endforeach()
+set(ARPACK_SETTINGS_FILE "${CMAKE_BINARY_DIR}/external/arpack-ng/forwarded-settings.cmake")
+file(CONFIGURE OUTPUT "${ARPACK_SETTINGS_FILE}" CONTENT "@arpack_forwarded_settings@" @ONLY)
 
 # Build ARPACK-NG using ExternalProject during build phase (network NOT required)
 # arpack-ng would install to lib or lib64 depending on the platform and on
@@ -110,8 +111,8 @@ ExternalProject_Add(arpack-ng-build
   SOURCE_DIR ${ARPACK_SOURCE_DIR}
   BINARY_DIR ${ARPACK_BINARY_DIR}
   INSTALL_DIR ${ARPACK_INSTALL_DIR}
-  LIST_SEPARATOR "^^"
   CMAKE_ARGS
+    -C${ARPACK_SETTINGS_FILE}
     -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
     -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
     -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
@@ -124,7 +125,6 @@ ExternalProject_Add(arpack-ng-build
     -DTESTS=OFF
     -DBLAS_LIBRARIES=${BLAS_LIBRARIES_STR}
     -DLAPACK_LIBRARIES=${LAPACK_LIBRARIES_STR}
-    ${arpack_forwarded_args}
   BUILD_BYPRODUCTS
     ${ARPACK_INSTALL_DIR}/lib/libarpack.a
   DOWNLOAD_COMMAND ""
@@ -132,6 +132,8 @@ ExternalProject_Add(arpack-ng-build
   LOG_CONFIGURE ON
   LOG_BUILD ON
 )
+# Configure arpack-ng again when a forwarded setting changes
+ExternalProject_Add_StepDependencies(arpack-ng-build configure "${ARPACK_SETTINGS_FILE}")
 
 # Set variables for use by parent project
 set(ARPACK_LIBRARY "${ARPACK_INSTALL_DIR}/lib/libarpack.a" CACHE FILEPATH "ARPACK library" FORCE)
