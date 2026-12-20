@@ -253,8 +253,8 @@ TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_do
   }
 }
 
-// Out of place, reshape and transpose give the elements their in-place overloads give, and a result
-// that Cytnx would let share `in`'s storage has its own.
+// Checks the elements that reshape and transpose give out of place, and that a result has its own
+// storage where Cytnx would let it share `in`'s.
 TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_double>>,
                   "TCAPI out-of-place reshape and transpose") {
   using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
@@ -269,18 +269,16 @@ TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_do
     return run_out_of_place(
         *this, in, [&](const Ten& t, Ten& out) { tcapi::transpose<Ten>(ctx, t, order, out); });
   };
-  // Element (i, j) of the {2, 3} inputs, which counts up from 1 in row-major order.
-  const auto value
-      = [](std::size_t i, std::size_t j) { return static_cast<double>(3 * i + j + 1); };
+  // The elements of the {2, 3} inputs, and of their {3, 2} transposes.
+  const auto value = tcapict::ramp_over<Ten>({2, 3}, 1.0);
+  const auto transposed_value = [&](const Coors& c) { return value({c[1], c[0]}); };
   const auto check_reshaped = [&](const Ten& t) {
     const tcapi::shape_t<Ten> shape = {3, 2};
     TCAPICT_EXPECT_ELEMS(*this, t, shape, tcapict::ramp_over<Ten>(shape, 1.0),
                          tcapict::tol_category::exact);
   };
   const auto check_transposed = [&](const Ten& t) {
-    TCAPICT_EXPECT_ELEMS(
-        *this, t, {3, 2}, [&](const Coors& c) { return value(c[1], c[0]); },
-        tcapict::tol_category::exact);
+    TCAPICT_EXPECT_ELEMS(*this, t, {3, 2}, transposed_value, tcapict::tol_category::exact);
   };
   const auto check_both = [&](const Ten& in) {
     const Ten before = tcapi::copy<Ten>(ctx, in);
@@ -295,11 +293,10 @@ TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_do
     check_same_elements(*this, in, before);
   };
 
-  SUBCASE("a contiguous input") { check_both(matrix_from<Ten>(ctx, 2, 3, value)); }
+  SUBCASE("a contiguous input") { check_both(tensor_from<Ten>(ctx, {2, 3}, value)); }
 
   SUBCASE("a transposed input") {
-    check_both(lazily_transposed(
-        ctx, matrix_from<Ten>(ctx, 3, 2, [&](auto j, auto i) { return value(i, j); })));
+    check_both(lazily_transposed(ctx, tensor_from<Ten>(ctx, {3, 2}, transposed_value)));
   }
 
   SUBCASE("zero-size inputs, contiguous and transposed") {
@@ -313,7 +310,7 @@ TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_do
   }
 
   SUBCASE("an error leaves out as it was") {
-    const Ten in = matrix_from<Ten>(ctx, 2, 3, value);
+    const Ten in = tensor_from<Ten>(ctx, {2, 3}, value);
     Ten out = tcapi::fill<Ten>(ctx, {4}, 7.0);
     const Ten before = tcapi::copy<Ten>(ctx, out);
     CHECK_THROWS(tcapi::reshape<Ten>(ctx, in, {2, 2}, out));
@@ -323,10 +320,10 @@ TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_do
   }
 
   SUBCASE("the same tensor as input and output") {
-    Ten a = matrix_from<Ten>(ctx, 2, 3, value);
+    Ten a = tensor_from<Ten>(ctx, {2, 3}, value);
     tcapi::reshape<Ten>(ctx, a, {3, 2}, a);
     check_reshaped(a);
-    a = matrix_from<Ten>(ctx, 2, 3, value);
+    a = tensor_from<Ten>(ctx, {2, 3}, value);
     tcapi::transpose<Ten>(ctx, a, {1, 0}, a);
     check_transposed(a);
   }
