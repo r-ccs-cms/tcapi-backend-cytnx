@@ -30,15 +30,14 @@ namespace tcapi::detail {
     }
 
   private:
-    // Check for duplicate labels within a single tensor's label list
-    void check_duplicate_labels(const List<bond_label_t<TenT>>& labels, const char* tensor_name) {
+    // Rejects a label that appears more than once in one label list.
+    void check_duplicate_labels(const List<bond_label_t<TenT>>& labels, const char* list_name,
+                                const char* hint = "") {
       std::set<bond_label_t<TenT>> seen;
       for (const auto& label : labels) {
         if (seen.contains(label)) {
           std::ostringstream oss;
-          oss << "contract: repeated label '" << label << "' within " << tensor_name
-              << " (spec v1 prohibits repeating labels within a single operand; "
-              << "use tcapi::trace first if needed)";
+          oss << "contract: repeated label '" << label << "' within " << list_name << hint;
           throw std::invalid_argument(oss.str());
         }
         seen.insert(label);
@@ -48,10 +47,14 @@ namespace tcapi::detail {
     void analyze(const List<bond_label_t<TenT>>& bd_labs_a,
                  const List<bond_label_t<TenT>>& bd_labs_b,
                  const List<bond_label_t<TenT>>& bd_labs_c) {
-      // Check for duplicate labels within each tensor
-      // Spec v1 prohibits repeating labels within a single operand
-      check_duplicate_labels(bd_labs_a, "first tensor");
-      check_duplicate_labels(bd_labs_b, "second tensor");
+      // TCAPI V1 prohibits repeating a label within an operand. It does not say whether the output
+      // list may repeat one; a repeated label there would name one bond of the result twice.
+      const char* const operand_hint
+          = " (spec v1 prohibits repeating labels within a single operand; "
+            "use tcapi::trace first if needed)";
+      check_duplicate_labels(bd_labs_a, "first tensor", operand_hint);
+      check_duplicate_labels(bd_labs_b, "second tensor", operand_hint);
+      check_duplicate_labels(bd_labs_c, "output labels");
 
       // Find contracted indices (appear in both a and b, not in c)
       std::set<bond_label_t<TenT>> labels_b(bd_labs_b.begin(), bd_labs_b.end());
@@ -61,7 +64,13 @@ namespace tcapi::detail {
       // This ensures contract_axes_a[i] and contract_axes_b[i] have the same label
       for (size_t i = 0; i < bd_labs_a.size(); ++i) {
         auto label = bd_labs_a[i];
-        if (labels_b.contains(label) && !labels_c.contains(label)) {
+        if (labels_b.contains(label)) {
+          if (labels_c.contains(label)) {
+            std::ostringstream oss;
+            oss << "contract: label '" << label
+                << "' appears in first tensor, second tensor, and output labels";
+            throw std::invalid_argument(oss.str());
+          }
           // This axis will be contracted
           contract_axes_a.push_back(static_cast<cytnx::cytnx_uint64>(i));
           // Find corresponding axis in b with same label

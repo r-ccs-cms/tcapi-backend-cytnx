@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
-#include <cstdint>
 #include <cstdlib>
 #include <cytnx.hpp>
 #include <exception>
@@ -12,7 +11,6 @@
 #include <iterator>
 #include <numeric>
 #include <span>
-#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -527,8 +525,9 @@ namespace tcapi {
     detail::out_of_place(in, out, [&](TenT& t) { trace(ctx, t, bdidx_pairs); });
   }
 
-  // Contract - tensor contraction following Einstein summation
-  // Restored from b7ecb2a9^ (correct implementation using cytnx::linalg::Tensordot)
+  // Contracts `a` and `b` by bond labels: each operand takes one distinct label per bond, labels
+  // shared by both operands are contracted, and `bd_labs_c` lists every remaining free bond's
+  // label once in the desired output order.
   template <typename TenT> void contract(context_handle_t<TenT>& ctx, const TenT& a,
                                          const std::vector<bond_label_t<TenT>>& bd_labs_a,
                                          const TenT& b,
@@ -539,188 +538,64 @@ namespace tcapi {
     const auto rank_a = a.backend.shape().size();
     const auto rank_b = b.backend.shape().size();
 
-    bool treat_as_label_mode = (bd_labs_a.size() == rank_a) && (bd_labs_b.size() == rank_b);
-
-    const auto in_range = [](size_t rank, const std::vector<bond_label_t<TenT>>& axes_list) {
-      for (auto axis : axes_list) {
-        if (axis < 0 || static_cast<size_t>(axis) >= rank) {
-          return false;
-        }
-      }
-      return true;
-    };
-
-    if (!in_range(rank_a, bd_labs_a) || !in_range(rank_b, bd_labs_b)) {
-      treat_as_label_mode = true;
+    // NCONAnalysis walks the labels, not the bonds: it skips a label that is
+    // neither contracted nor named in the output, and records an output label
+    // as a free bond even at a position past the operand's order.
+    if (bd_labs_a.size() != rank_a || bd_labs_b.size() != rank_b) {
+      throw std::invalid_argument("contract: each operand needs one label per bond");
+    }
+    detail::NCONAnalysis<TenT> analysis(bd_labs_a, bd_labs_b, bd_labs_c);
+    if (analysis.contract_axes_a.size() + analysis.free_axes_a.size() != rank_a
+        || analysis.contract_axes_b.size() + analysis.free_axes_b.size() != rank_b) {
+      throw std::invalid_argument(
+          "contract: every bond of each operand must be contracted or named in the output "
+          "labels");
     }
 
-    if (bd_labs_a.size() > rank_a || bd_labs_b.size() > rank_b) {
-      treat_as_label_mode = true;
-    }
-
-    if (treat_as_label_mode) {
-      // NCONAnalysis walks the labels, not the bonds: it skips a label that is
-      // neither contracted nor named in the output, and records an output label
-      // as a free bond even at a position past the operand's order.
-      if (bd_labs_a.size() != rank_a || bd_labs_b.size() != rank_b) {
-        throw std::invalid_argument("contract: each operand needs one label per bond");
-      }
-      detail::NCONAnalysis<TenT> analysis(bd_labs_a, bd_labs_b, bd_labs_c);
-      if (analysis.contract_axes_a.size() + analysis.free_axes_a.size() != rank_a
-          || analysis.contract_axes_b.size() + analysis.free_axes_b.size() != rank_b) {
-        throw std::invalid_argument(
-            "contract: every bond of each operand must be contracted or named in the output "
-            "labels");
-      }
-
-      if (analysis.contract_axes_a.empty() && analysis.contract_axes_b.empty()) {
-        // Outer product case
-        auto flatten = [](const cytnx::Tensor& tensor, bool row_vector) {
-          cytnx::Tensor flat = tensor.clone();
-          cytnx::cytnx_uint64 total
-              = std::accumulate(tensor.shape().begin(), tensor.shape().end(),
-                                static_cast<cytnx::cytnx_uint64>(1), std::multiplies<>());
-          if (row_vector) {
-            flat.reshape_({1, static_cast<cytnx::cytnx_int64>(total)});
-          } else {
-            flat.reshape_({static_cast<cytnx::cytnx_int64>(total), 1});
-          }
-          return flat;
-        };
-
-        auto a_flat = flatten(a.backend, false);
-        auto b_flat = flatten(b.backend, true);
-        cytnx::Tensor outer_matrix = cytnx::linalg::Matmul(a_flat, b_flat);
-
-        std::vector<cytnx::cytnx_uint64> target_shape;
-        auto a_shape = a.backend.shape();
-        auto b_shape = b.backend.shape();
-        target_shape.insert(target_shape.end(), a_shape.begin(), a_shape.end());
-        target_shape.insert(target_shape.end(), b_shape.begin(), b_shape.end());
-
-        cytnx::Tensor result = outer_matrix.reshape(target_shape);
-        if (!analysis.output_permutation.empty()) {
-          std::vector<cytnx::cytnx_uint64> valid_perm;
-          for (auto idx : analysis.output_permutation) {
-            if (idx < static_cast<cytnx::cytnx_uint64>(result.shape().size())) {
-              valid_perm.push_back(idx);
-            }
-          }
-          if (valid_perm.size() == result.shape().size()) {
-            result = result.permute(valid_perm);
-          }
+    // Because each label list has distinct entries and no label appears in all three lists, the
+    // free labels of `a` and `b` are disjoint; NCONAnalysis requires every output label to be one
+    // of them and the count check above requires every free bond to appear in `bd_labs_c`. Thus
+    // `analysis.output_permutation` is a bijection on the free bonds and matches the result's
+    // order in both branches below.
+    if (analysis.contract_axes_a.empty()) {
+      // Outer product case
+      auto flatten = [](const cytnx::Tensor& tensor, bool row_vector) {
+        cytnx::Tensor flat = tensor.clone();
+        cytnx::cytnx_uint64 total
+            = std::accumulate(tensor.shape().begin(), tensor.shape().end(),
+                              static_cast<cytnx::cytnx_uint64>(1), std::multiplies<>());
+        if (row_vector) {
+          flat.reshape_({1, static_cast<cytnx::cytnx_int64>(total)});
+        } else {
+          flat.reshape_({static_cast<cytnx::cytnx_int64>(total), 1});
         }
-        c.backend = std::move(result);
-        return;
-      }
+        return flat;
+      };
 
-      if (analysis.contract_axes_a.empty() || analysis.contract_axes_b.empty()) {
-        throw std::invalid_argument("contract: no valid contraction axes found");
-      }
+      auto a_flat = flatten(a.backend, false);
+      auto b_flat = flatten(b.backend, true);
+      cytnx::Tensor outer_matrix = cytnx::linalg::Matmul(a_flat, b_flat);
 
-      try {
-        cytnx::Tensor result = cytnx::linalg::Tensordot(
-            a.backend, b.backend, analysis.contract_axes_a, analysis.contract_axes_b);
-        if (!analysis.output_permutation.empty()) {
-          std::vector<cytnx::cytnx_uint64> valid_perm;
-          for (auto idx : analysis.output_permutation) {
-            if (idx < static_cast<cytnx::cytnx_uint64>(result.shape().size())) {
-              valid_perm.push_back(idx);
-            }
-          }
-          if (valid_perm.size() == result.shape().size()) {
-            result = result.permute(valid_perm);
-          }
-        }
-        c.backend = std::move(result);
-      } catch (const std::exception& e) {
-        throw std::runtime_error(std::string("contract: Tensordot failed - ") + e.what());
+      std::vector<cytnx::cytnx_uint64> target_shape;
+      auto a_shape = a.backend.shape();
+      auto b_shape = b.backend.shape();
+      target_shape.insert(target_shape.end(), a_shape.begin(), a_shape.end());
+      target_shape.insert(target_shape.end(), b_shape.begin(), b_shape.end());
+
+      cytnx::Tensor result = outer_matrix.reshape(target_shape);
+      if (!analysis.output_permutation.empty()) {
+        result = result.permute(analysis.output_permutation);
       }
+      c.backend = std::move(result);
       return;
     }
 
-    // Axis mode
-    auto convert_axes
-        = [](size_t rank, const std::vector<bond_label_t<TenT>>& axes_list, const char* which) {
-            std::vector<cytnx::cytnx_uint64> axes;
-            axes.reserve(axes_list.size());
-            // uint8_t flag vector instead of std::vector<bool> to avoid proxy reference semantics.
-            std::vector<std::uint8_t> seen(rank, 0);
-            for (auto axis : axes_list) {
-              if (axis < 0 || static_cast<size_t>(axis) >= rank) {
-                std::ostringstream oss;
-                oss << "contract: axis index out of range for " << which << " (rank=" << rank
-                    << ", requested=" << axis << ")";
-                oss << " | axes list=";
-                for (auto v : axes_list) {
-                  oss << v << ' ';
-                }
-                throw std::out_of_range(oss.str());
-              }
-              auto idx = static_cast<size_t>(axis);
-              if (seen[idx]) {
-                throw std::invalid_argument("contract: duplicate axis index detected");
-              }
-              seen[idx] = 1;
-              axes.push_back(static_cast<cytnx::cytnx_uint64>(idx));
-            }
-            return axes;
-          };
-
-    auto contract_axes_a = convert_axes(rank_a, bd_labs_a, "first tensor");
-    auto contract_axes_b = convert_axes(rank_b, bd_labs_b, "second tensor");
-
-    if (contract_axes_a.size() != contract_axes_b.size()) {
-      throw std::invalid_argument("contract: axis lists must have equal length");
-    }
-
-    auto collect_free_axes = [](size_t rank, const std::vector<cytnx::cytnx_uint64>& contracted) {
-      // uint8_t flag vector instead of std::vector<bool> to avoid proxy reference semantics.
-      std::vector<std::uint8_t> used(rank, 0);
-      for (auto idx : contracted) {
-        used[idx] = 1;
-      }
-      std::vector<cytnx::cytnx_uint64> free_axes;
-      free_axes.reserve(rank - contracted.size());
-      for (size_t i = 0; i < rank; ++i) {
-        if (!used[i]) {
-          free_axes.push_back(static_cast<cytnx::cytnx_uint64>(i));
-        }
-      }
-      return free_axes;
-    };
-
-    const auto free_axes_a = collect_free_axes(rank_a, contract_axes_a);
-    const auto free_axes_b = collect_free_axes(rank_b, contract_axes_b);
-    const size_t total_free = free_axes_a.size() + free_axes_b.size();
-
-    std::vector<cytnx::cytnx_uint64> permute_order;
-
-    if (!bd_labs_c.empty()) {
-      if (bd_labs_c.size() != total_free) {
-        throw std::invalid_argument("contract: output axis specification mismatch");
-      }
-
-      // uint8_t flag vector instead of std::vector<bool> to avoid proxy reference semantics.
-      std::vector<std::uint8_t> seen(total_free, 0);
-      permute_order.reserve(total_free);
-      for (auto axis : bd_labs_c) {
-        if (axis < 0 || static_cast<size_t>(axis) >= total_free || seen[axis]) {
-          throw std::invalid_argument("contract: invalid output axis permutation");
-        }
-        seen[axis] = 1;
-        permute_order.push_back(static_cast<cytnx::cytnx_uint64>(axis));
-      }
-    }
-
     try {
-      cytnx::Tensor result
-          = cytnx::linalg::Tensordot(a.backend, b.backend, contract_axes_a, contract_axes_b);
-
-      if (!permute_order.empty()) {
-        result = result.permute(permute_order);
+      cytnx::Tensor result = cytnx::linalg::Tensordot(
+          a.backend, b.backend, analysis.contract_axes_a, analysis.contract_axes_b);
+      if (!analysis.output_permutation.empty()) {
+        result = result.permute(analysis.output_permutation);
       }
-
       c.backend = std::move(result);
     } catch (const std::exception& e) {
       throw std::runtime_error(std::string("contract: Tensordot failed - ") + e.what());

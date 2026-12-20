@@ -27,5 +27,4 @@ config	source/tensor_traits.cpp	-DTCAPICYTNX_USE_GESDD -std=gnu++20
 1	suppressed	source/tensor_linear_algebra.cpp	0
 1	suppressed	source/tensor_manipulation.cpp	0
 1	suppressed	source/tensor_traits.cpp	0
-1	warning	include/tcapi/cytnx_typed_tensor_impl.h	readability-function-cognitive-complexity	function 'contract' has cognitive complexity of 91 (threshold 25)	template <typename TenT> void contract(context_handle_t<TenT>& ctx, const TenT& a,
 1	warning	include/tcapi/cytnx_typed_tensor_impl.h	readability-function-cognitive-complexity	function 'trunc_svd' has cognitive complexity of 47 (threshold 25)	void trunc_svd(context_handle_t<TenT>& ctx, const TenT& a, const order_t<TenT> num_of_bds_as_row,

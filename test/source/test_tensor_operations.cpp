@@ -363,11 +363,10 @@ TEST_CASE("TCAPI Contract - duplicate label validation") {
   tcapi::destroy_context(ctx);
 }
 
-TEST_CASE("TCAPI Contract - every bond is contracted or kept") {
+TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_double>>,
+                  "TCAPI Contract - every bond is contracted or kept") {
   using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
   using Labels = tcapi::List<tcapi::bond_label_t<Ten>>;
-  tcapi::context_handle_t<Ten> ctx;
-  tcapi::create_context(ctx);
 
   const char* const label_count = "contract: each operand needs one label per bond";
   const char* const unaccounted
@@ -405,7 +404,90 @@ TEST_CASE("TCAPI Contract - every bond is contracted or kept") {
     rejects({2}, "i", {2}, "ik", "", label_count);
   }
 
-  tcapi::destroy_context(ctx);
+  SUBCASE("A label in all three lists") {
+    rejects({2, 3}, "ij", {3, 4}, "jk", "ijk",
+            "contract: label '106' appears in first tensor, second tensor, and output labels");
+    rejects({2, 3}, Labels{1, 2}, {3, 4}, Labels{2, 3}, Labels{1, 2, 3},
+            "contract: label '2' appears in first tensor, second tensor, and output labels");
+    rejects({2, 3}, "ij", {2, 3}, "ij", "i",
+            "contract: label '105' appears in first tensor, second tensor, and output labels");
+  }
+
+  SUBCASE("A repeated output label") {
+    rejects({2, 3}, "ij", {3, 4}, "jk", "ikk",
+            "contract: repeated label '107' within output labels");
+    rejects({2, 3}, Labels{1, 2}, {3, 4}, Labels{2, 3}, Labels{1, 3, 3},
+            "contract: repeated label '3' within output labels");
+  }
+
+  SUBCASE("An output label in neither input") {
+    const char* const unknown = "contract: output label not found in free axes";
+    rejects({2, 3}, "ij", {3, 4}, "jk", "ikm", unknown);
+    rejects({2, 3}, "ij", {3, 4}, "jk", "im", unknown);
+    rejects({3}, Labels{1}, {3}, Labels{1}, Labels{9}, unknown);
+  }
+
+  SUBCASE("All lists empty on operands with bonds") {
+    rejects({2, 3}, "", {4}, "", "", label_count);
+    rejects({2}, "", {}, "", "", label_count);
+    rejects({}, "", {2}, "", "", label_count);
+  }
+
+  SUBCASE("Short in-range integer lists") {
+    rejects({2, 2}, Labels{0}, {2}, Labels{0}, Labels{}, label_count);
+    rejects({3, 4, 5}, Labels{2}, {5, 6, 7}, Labels{0}, Labels{0, 1, 2, 3}, label_count);
+    rejects({2, 3}, Labels{}, {4}, Labels{}, Labels{}, label_count);
+  }
+
+  // The calls below are valid. Their output orders, except the matrix product's at the end, are not
+  // their own inverses, so applying the inverse of the right permutation fails as well.
+  const auto a_val = [](std::size_t i, std::size_t j) { return 10.0 * i + j + 1.0; };
+  const auto b_val
+      = [](std::size_t j, std::size_t k, std::size_t l) { return 100.0 * j + 10.0 * k + l + 1.0; };
+  const auto a = matrix_from<Ten>(ctx, 2, 3, a_val);
+  const auto b = tensor_from<Ten>(
+      ctx, {3, 4, 5}, [&](const tcapi::elem_coors_t<Ten>& c) { return b_val(c[0], c[1], c[2]); });
+  // a(i, j) and b(j, k, l) summed over j, with the bonds in the order k, l, i.
+  const auto product = tensor_from<Ten>(ctx, {4, 5, 2}, [&](const tcapi::elem_coors_t<Ten>& c) {
+    double sum = 0.0;
+    for (std::size_t j = 0; j < 3; ++j) sum += a_val(c[2], j) * b_val(j, c[0], c[1]);
+    return sum;
+  });
+  // a(i, j) times b(k, l, m), with the bonds in the order k, i, j, l, m.
+  const auto outer = tensor_from<Ten>(ctx, {3, 2, 3, 4, 5}, [&](const tcapi::elem_coors_t<Ten>& c) {
+    return a_val(c[1], c[2]) * b_val(c[0], c[3], c[4]);
+  });
+
+  SUBCASE("An output order that permutes the free bonds") {
+    Ten c;
+    tcapi::contract<Ten>(ctx, a, "ij", b, "jkl", c, "kli");
+    check_same_elements(*this, c, product);
+    tcapi::contract<Ten>(ctx, a, Labels{0, 1}, b, Labels{1, 2, 3}, c, Labels{2, 3, 0});
+    check_same_elements(*this, c, product);
+    tcapi::contract<Ten>(ctx, a, "ij", b, "klm", c, "kijlm");
+    check_same_elements(*this, c, outer);
+  }
+
+  // TCAPI V1 guarantees a correct result when the output is also an input.
+  SUBCASE("An output that is also an input") {
+    auto c = tcapi::copy<Ten>(ctx, a);
+    tcapi::contract<Ten>(ctx, c, "ij", b, "jkl", c, "kli");
+    check_same_elements(*this, c, product);
+    c = tcapi::copy<Ten>(ctx, b);
+    tcapi::contract<Ten>(ctx, a, "ij", c, "jkl", c, "kli");
+    check_same_elements(*this, c, product);
+    c = tcapi::copy<Ten>(ctx, a);
+    tcapi::contract<Ten>(ctx, c, "ij", b, "klm", c, "kijlm");
+    check_same_elements(*this, c, outer);
+
+    // The transpose of a matrix multiplied by itself.
+    c = matrix_from<Ten>(ctx, 2, 2, a_val);
+    tcapi::contract<Ten>(ctx, c, "ij", c, "jk", c, "ki");
+    check_same_elements(
+        *this, c, tensor_from<Ten>(ctx, {2, 2}, [&](const tcapi::elem_coors_t<Ten>& k_i) {
+          return a_val(k_i[1], 0) * a_val(0, k_i[0]) + a_val(k_i[1], 1) * a_val(1, k_i[0]);
+        }));
+  }
 }
 
 TEST_CASE("TCAPI linear_combine - zeroth-order inputs") {
