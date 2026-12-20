@@ -40,6 +40,9 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "IntelLLVM")
   endif()
 endif()
 
+# arpack-ng needs a C compiler as well, and this project enables only C++
+enable_language(C)
+
 check_language(Fortran)
 
 if(CMAKE_Fortran_COMPILER)
