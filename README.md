@@ -179,7 +179,7 @@ A plain `std::move` also compiles, but the moved-from tensor keeps sharing stora
 
 `tcapi::load` reads a file as the element type it was saved with, and throws `std::runtime_error` for any other element type. To get another element type, load the saved one and change it: `tcapi::convert` casts real to complex and between precisions, and `tcapi::real` or `tcapi::imag` take a complex tensor to a real one.
 
-`tcapi::load` from a path accepts only a regular file, not a directory or a FIFO. It reports a missing file, a file that cannot be opened and a file that holds no tensor as `std::runtime_error` naming the path, or "the stream" when loading from a stream. Cytnx does not notice that a file ends early, so loading a truncated or empty file may not throw. What it does then is undefined; it can return wrong elements, for one.
+`tcapi::load` from a path accepts only a regular file, not a directory or a FIFO. `tcapi::load` reports a missing file, a file that cannot be opened and data that is no tensor as `std::runtime_error` naming the path, or "the stream" when loading from a stream. A `std::bad_alloc` passes through unchanged. Cytnx does not notice that a file ends early, so loading a truncated or empty file may not throw. What it does then is undefined; it can return wrong elements, for one.
 
 `tcapi::save` writes exactly the file its path names, with or without an extension; unlike `cytnx::Tensor::Save`, it appends no `.cytn` to a path without one. `tcapi::load` therefore reads a tensor back from the same path it was saved to.
 

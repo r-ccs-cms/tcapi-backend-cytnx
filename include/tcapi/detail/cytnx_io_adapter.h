@@ -1,5 +1,7 @@
 #pragma once
 
+#include <unistd.h>
+
 #include <cerrno>
 #include <cstddef>
 #include <cytnx.hpp>
@@ -13,11 +15,8 @@
 #include <type_traits>
 #include <utility>
 #include <vector>
-
-// mkdtemp
-#ifdef __APPLE__
-#  include <unistd.h>
-#else
+#ifndef __APPLE__
+// Declares mkdtemp, which macOS declares in <unistd.h>.
 #  include <stdlib.h>
 #endif
 
@@ -83,12 +82,14 @@ namespace tcapi::detail {
   // The path of a temporary file, alone in a fresh private directory that mkdtemp
   // creates exclusively in the system's temporary directory, so no other call or
   // process uses it. The caller creates the file. The destructor removes the file
-  // and the directory and ignores an error in doing so; it uses remove, which,
-  // unlike remove_all, throws nothing. `operation` names the calling function in
-  // the messages.
+  // and the directory and ignores an error in doing so. It calls unlink and rmdir
+  // because std::filesystem's functions can throw std::bad_alloc, there or in
+  // making the path they take. `operation` names the calling function in the
+  // messages.
   class TempFile {
   public:
-    explicit TempFile(const std::string& operation) {
+    // Delegates so that the destructor also runs when this body throws.
+    explicit TempFile(const std::string& operation) : TempFile() {
       std::error_code ec;
       const auto parent = std::filesystem::temp_directory_path(ec);
       if (ec) {
@@ -101,8 +102,8 @@ namespace tcapi::detail {
         throw std::runtime_error(operation
                                  + " failed to create temporary directory: " + ec.message());
       }
-      directory_ = name;
-      path_ = directory_ / "tensor.cytn";
+      directory_ = std::move(name);
+      path_ = std::filesystem::path(directory_) / "tensor.cytn";
     }
 
     TempFile(const TempFile&) = delete;
@@ -111,15 +112,16 @@ namespace tcapi::detail {
     TempFile& operator=(TempFile&&) = delete;
 
     ~TempFile() {
-      std::error_code ec;
-      std::filesystem::remove(path_, ec);
-      std::filesystem::remove(directory_, ec);
+      ::unlink(path_.c_str());
+      ::rmdir(directory_.c_str());
     }
 
     [[nodiscard]] const std::filesystem::path& path() const { return path_; }
 
   private:
-    std::filesystem::path directory_;
+    TempFile() = default;
+
+    std::string directory_;
     std::filesystem::path path_;
   };
 
@@ -129,10 +131,10 @@ namespace tcapi::detail {
     const char* empty_source;
   };
 
-  // Fills `block` from `in` and returns how many bytes it read, 0 at the end. It reads from the
-  // stream's buffer because std::istream::read sets failbit on a last block that is not full, which
-  // would leave the caller's stream failed after a complete copy, or throw if its exception mask
-  // holds failbit.
+  // Fills `block` from `in` and returns how many bytes it read, fewer than `block` holds only at
+  // the end. It reads from the stream's buffer because std::istream::read sets failbit on a last
+  // block that is not full, which would leave the caller's stream failed after a complete copy, or
+  // throw if its exception mask holds failbit.
   inline std::streamsize read_block(std::istream& in, std::vector<char>& block,
                                     const CopyMessages& messages) {
     // A stream without a buffer has badbit set, so it fails here too.
@@ -151,19 +153,21 @@ namespace tcapi::detail {
   // Copies what is left in `in` to `out` block by block, so that a write that stops partway is
   // reported; inserting in.rdbuf() would report it only if no byte went through. A read error is
   // reported when the stream's buffer throws it; libc++'s std::filebuf instead reports one as the
-  // end of the file. Rejects an empty source because a saved tensor is never empty.
+  // end of the file. It stops at the first end of `in`: reading on could take what another writer
+  // puts into a pipe next. Rejects an empty source because a saved tensor is never empty.
   inline void copy_stream(std::istream& in, std::ostream& out, const CopyMessages& messages) {
     std::vector<char> block(std::size_t{1} << 16U);
-    std::streamsize copied = 0;
-    while (const std::streamsize count = read_block(in, block, messages)) {
+    const auto capacity = static_cast<std::streamsize>(block.size());
+    std::streamsize count = read_block(in, block, messages);
+    if (count == 0) {
+      throw std::runtime_error(messages.empty_source);
+    }
+    while (count > 0) {
       out.write(block.data(), count);
       if (!out) {
         throw std::runtime_error(messages.write_failed);
       }
-      copied += count;
-    }
-    if (copied == 0) {
-      throw std::runtime_error(messages.empty_source);
+      count = count < capacity ? 0 : read_block(in, block, messages);
     }
   }
 

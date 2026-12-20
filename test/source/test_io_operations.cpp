@@ -20,6 +20,7 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #if defined(__unix__) || defined(__APPLE__)
 #  include <stdlib.h>
@@ -185,6 +186,32 @@ namespace {
     std::string prefix_;
   };
 
+  // A stream buffer that serves one part after another and reports the end of
+  // the data between them, as a pipe does between two writers.
+  class PartsBuffer : public std::streambuf {
+  public:
+    explicit PartsBuffer(std::vector<std::string> parts) : parts_(std::move(parts)) {}
+
+  protected:
+    int_type underflow() override {
+      if (gptr() < egptr()) {
+        return traits_type::to_int_type(*gptr());
+      }
+      at_end_ = !at_end_;
+      if (!at_end_ || next_ == parts_.size()) {
+        return traits_type::eof();
+      }
+      std::string& part = parts_[next_++];
+      setg(part.data(), part.data(), part.data() + part.size());
+      return traits_type::to_int_type(*gptr());
+    }
+
+  private:
+    std::vector<std::string> parts_;
+    std::size_t next_ = 0;
+    bool at_end_ = false;
+  };
+
   struct OutOfMemoryBuffer : std::streambuf {
     int_type underflow() override { throw std::bad_alloc{}; }
   };
@@ -316,6 +343,16 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save and tcapi::load round-trip through s
   REQUIRE_NOTHROW(loaded = tcapi::load<SaveTensor>(ctx, in));
   check_real_sample(ctx, loaded);
   CHECK_FALSE(in.fail());
+}
+
+// Were a load to read past the end it has seen, it would take the second
+// tensor's bytes too.
+TEST_CASE_FIXTURE(SaveFixture, "tcapi::load from a stream stops at the first end of the data") {
+  PartsBuffer parts({saved_sample(), saved_sample()});
+  std::istream in(&parts);
+
+  check_real_sample(ctx, tcapi::load<SaveTensor>(ctx, in));
+  check_real_sample(ctx, tcapi::load<SaveTensor>(ctx, in));
 }
 
 // A tensor larger than the block the stream save copies in reaches the stream
@@ -463,13 +500,24 @@ namespace {
     std::string previous_;
   };
 
+  // A fresh ScratchDir that serves as the system's temporary directory while in
+  // scope.
+  class PrivateTemporary {
+  public:
+    explicit PrivateTemporary(const std::string& stem) : dir_(stem), redirect_(dir_.path()) {}
+    const std::filesystem::path& path() const { return dir_.path(); }
+
+  private:
+    ScratchDir dir_;
+    TemporaryDirectoryOverride redirect_;
+  };
+
 }  // namespace
 
 // A stream that reports a failure as the tensor is copied to it makes the save
 // throw, and the temporary directory is left empty.
 TEST_CASE_FIXTURE(SaveFixture, "tcapi::save reports a stream that fails") {
-  const ScratchDir private_temporary("tcapi_test_save_stream_fails");
-  const TemporaryDirectoryOverride redirect(private_temporary.path());
+  const PrivateTemporary private_temporary("tcapi_test_save_stream_fails");
 
   SUBCASE("refusing every byte") {
     RefusingBuffer refusing;
@@ -495,8 +543,7 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save reports a stream that fails") {
 
 // Two stream loads or saves that run at once must not share a file.
 TEST_CASE("each TempFile has a directory of its own and removes it") {
-  const ScratchDir private_temporary("tcapi_test_temp_file");
-  const TemporaryDirectoryOverride redirect(private_temporary.path());
+  const PrivateTemporary private_temporary("tcapi_test_temp_file");
   {
     const tcapi::detail::TempFile first("first");
     const tcapi::detail::TempFile second("second");
@@ -527,8 +574,7 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::save to a stream removes nothing it did n
 }
 
 TEST_CASE_FIXTURE(SaveFixture, "a stream needs a temporary directory it can write to") {
-  const ScratchDir private_temporary("tcapi_test_unwritable_temporary");
-  const TemporaryDirectoryOverride redirect(private_temporary.path());
+  const PrivateTemporary private_temporary("tcapi_test_unwritable_temporary");
   std::istringstream in(saved_sample());
   std::ostringstream out;
   std::filesystem::permissions(private_temporary.path(), std::filesystem::perms::owner_read
@@ -551,8 +597,7 @@ TEST_CASE_FIXTURE(SaveFixture, "a stream needs a temporary directory it can writ
 // save removes its temporary and passes nothing on.
 TEST_CASE_FIXTURE(SaveFixture, "tcapi::save names a path it could not fully write") {
   const ScratchDir dir("tcapi_test_save_write_failure");
-  const ScratchDir private_temporary("tcapi_test_save_write_failure_tmp");
-  const TemporaryDirectoryOverride redirect(private_temporary.path());
+  const PrivateTemporary private_temporary("tcapi_test_save_write_failure_tmp");
   const auto target = dir.path() / "x.ten";
   std::ostringstream out;
 
@@ -671,8 +716,7 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load names a path that holds no tensor") 
 }
 
 TEST_CASE_FIXTURE(SaveFixture, "tcapi::load from a stream reports errors and cleans up") {
-  const ScratchDir private_temporary("tcapi_test_load_stream_errors");
-  const TemporaryDirectoryOverride redirect(private_temporary.path());
+  const PrivateTemporary private_temporary("tcapi_test_load_stream_errors");
 
   SUBCASE("an empty source stream") {
     std::istringstream in;
