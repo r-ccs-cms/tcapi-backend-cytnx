@@ -30,6 +30,14 @@ if(NOT TARGET TCAPI::TCAPI)
   CPMAddPackage(NAME TCAPI SOURCE_DIR ${CMAKE_CURRENT_LIST_DIR}/..)
 endif()
 
+# TCAPI's own compile options, its warning flags and AddressSanitizer options,
+# are PRIVATE, so no target may inherit them by linking TCAPI. The property read
+# here does not hold the options of the libraries TCAPI links.
+get_target_property(tcapi_interface_compile_options TCAPI::TCAPI INTERFACE_COMPILE_OPTIONS)
+if(tcapi_interface_compile_options)
+  message(FATAL_ERROR "TCAPI passes its own compile options to the targets that link it: ${tcapi_interface_compile_options}")
+endif()
+
 # ---- Create binary ----
 
 set(sources
@@ -153,7 +161,7 @@ foreach(example svd_example simple_tensor_operations)
     # configure_asan_odr_detection explains why detect_container_overflow=0 is
     # needed. Options the caller sets in ASAN_OPTIONS are kept and come later,
     # so they take precedence.
-    if(ENABLE_ASAN_ODR OR ENABLE_ASAN_ODR_STRICT)
+    if(TCAPI_ENABLE_ASAN_ODR OR TCAPI_ENABLE_ASAN_ODR_STRICT)
       set_tests_properties(example_${example} PROPERTIES
         ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=path_list_prepend:detect_container_overflow=0"
       )
@@ -168,6 +176,8 @@ endforeach()
 # Apply ASAN ODR configuration to test targets
 if(COMMAND configure_asan_odr_detection)
     configure_asan_odr_detection(${PROJECT_NAME})
+    configure_asan_odr_detection(test_trace_verbose)
+    configure_asan_odr_detection(test_timing_macros)
 endif()
 
 get_test_property(${PROJECT_NAME} ENVIRONMENT tcapi_tests_env)
