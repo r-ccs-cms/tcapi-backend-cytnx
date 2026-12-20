@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <complex>
+#include <cstddef>
 #include <cytnx.hpp>
 #include <limits>
 #include <type_traits>
@@ -322,8 +323,8 @@ TEST_CASE("TCAPI trunc_svd - a tail below the accumulation's resolution still co
 // leave both the retained chi and the reported error alone. Squaring singular
 // values as they come breaks that at the ends of the double range -- at scale
 // 1e-200 the fixture's diag(2e-200, 1e-200) squares to 4e-400 and 1e-400, both
-// of which underflow to zero, so the total does too and the selection is
-// skipped entirely. epsilon(chi=1) is 0.2 whatever the scale.
+// of which underflow to zero, so the total does too and the matrix is taken
+// for a zero one. epsilon(chi=1) is 0.2 whatever the scale.
 TEST_CASE("TCAPI trunc_svd - the relative criterion holds at extreme scales") {
   using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
   tcapi::context_handle_t<Ten> ctx;
@@ -451,8 +452,8 @@ namespace {
 
 // A target of 0 admits every chi whose discarded weight is exactly 0, in the general form and in
 // the (chi_max, s_min) form, which TCAPI V1 defines as the general one with chi_min = 1 and a
-// target of 0. The inputs are diagonal, because the SVD of a general rank-deficient matrix returns
-// rounding noise in place of the zeros; the first subcase requires exact ones.
+// target of 0. The inputs with zeros are diagonal, because the SVD of a general rank-deficient
+// matrix returns rounding noise in place of the zeros; the first subcase requires exact ones.
 TEST_CASE_TEMPLATE_DEFINE("TCAPI trunc_svd - a target_trunc_err of 0", Ten, trunc_svd_zero_target) {
   using Bond = tcapi::bond_dim_t<Ten>;
   using Real = tcapi::real_t<Ten>;
@@ -520,4 +521,13 @@ TEST_CASE_TEMPLATE("TCAPI trunc_svd - a target_trunc_err of 0 keeps weights belo
   auto& ctx = fixture.context();
   check_truncation<Ten>(ctx, {1.0F, 1e-25F, 0.0F}, 2, 0.0, Bond{3}, 0.0F);
   check_truncation<Ten>(ctx, {1.0F, 1e-25F, 0.0F}, 2, 0.0, Bond{3}, 0.0F, Bond{1}, 0.0F);
+}
+
+// (1e-170)^2 is 0 as a double too, so the value carries no weight and goes.
+TEST_CASE_TEMPLATE("TCAPI trunc_svd - a target_trunc_err of 0 drops weights below double's range",
+                   Ten, tcapi::CytnxTensor<cytnx::cytnx_double>,
+                   tcapi::CytnxTensor<cytnx::cytnx_complex128>) {
+  using Bond = tcapi::bond_dim_t<Ten>;
+  tcapict::tcapi_test_fixture<Ten> fixture;
+  check_truncation<Ten>(fixture.context(), {1.0, 1e-170}, 1, 0.0, Bond{2}, 0.0);
 }

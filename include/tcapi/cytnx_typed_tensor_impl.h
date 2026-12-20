@@ -1122,7 +1122,8 @@ namespace tcapi {
     // criterion the spec defines as scale-invariant would stop being so at the
     // ends of the double range. Scaled, no square exceeds 1, and one that
     // underflows was contributing less than 1e-308 of the total anyway. The
-    // selection below counts such a value as carrying no weight.
+    // selection below counts a value whose square rounds to 0 as carrying no
+    // weight.
     const double s_max = [&]() -> double {
       if (bond_dim == 0) {
         return 0.0;
