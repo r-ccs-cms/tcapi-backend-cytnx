@@ -290,12 +290,7 @@ namespace tcapi {
 
   template <typename TenT> void reshape(context_handle_t<TenT>& ctx, const TenT& in,
                                         const shape_t<TenT>& new_shape, TenT& out) {
-    std::vector<cytnx::cytnx_int64> cytnx_shape;
-    cytnx_shape.reserve(new_shape.size());
-    for (const auto& dim : new_shape) {
-      cytnx_shape.push_back(static_cast<cytnx::cytnx_int64>(dim));
-    }
-    out.backend = in.backend.reshape(cytnx_shape);
+    detail::out_of_place(in, out, [&](TenT& t) { reshape(ctx, t, new_shape); });
   }
 
   // Transpose operation
@@ -312,12 +307,7 @@ namespace tcapi {
   template <typename TenT> void transpose(context_handle_t<TenT>& ctx, const TenT& in,
                                           const std::vector<bond_idx_t<TenT>>& new_order,
                                           TenT& out) {
-    std::vector<cytnx::cytnx_uint64> cytnx_order;
-    cytnx_order.reserve(new_order.size());
-    for (const auto& idx : new_order) {
-      cytnx_order.push_back(static_cast<cytnx::cytnx_uint64>(idx));
-    }
-    out.backend = in.backend.permute(cytnx_order);
+    detail::out_of_place(in, out, [&](TenT& t) { transpose(ctx, t, new_order); });
   }
 
   // Complex conjugate
