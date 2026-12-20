@@ -103,6 +103,9 @@ foreach(var IN LISTS arpack_forwarded_vars)
 endforeach()
 
 # Build ARPACK-NG using ExternalProject during build phase (network NOT required)
+# arpack-ng would install to lib or lib64 depending on the platform and on
+# whether it is cross-compiled; CMAKE_INSTALL_LIBDIR fixes the directory that
+# BUILD_BYPRODUCTS and ARPACK_LIBRARY name.
 ExternalProject_Add(arpack-ng-build
   SOURCE_DIR ${ARPACK_SOURCE_DIR}
   BINARY_DIR ${ARPACK_BINARY_DIR}
@@ -114,6 +117,7 @@ ExternalProject_Add(arpack-ng-build
     -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
     -DCMAKE_Fortran_COMPILER=${CMAKE_Fortran_COMPILER}
     -DCMAKE_INSTALL_PREFIX=${ARPACK_INSTALL_DIR}
+    -DCMAKE_INSTALL_LIBDIR=lib
     -DBUILD_SHARED_LIBS=OFF
     -DICB=ON
     -DEXAMPLES=OFF
@@ -122,7 +126,7 @@ ExternalProject_Add(arpack-ng-build
     -DLAPACK_LIBRARIES=${LAPACK_LIBRARIES_STR}
     ${arpack_forwarded_args}
   BUILD_BYPRODUCTS
-    ${ARPACK_INSTALL_DIR}/lib64/libarpack.a
+    ${ARPACK_INSTALL_DIR}/lib/libarpack.a
   DOWNLOAD_COMMAND ""
   UPDATE_COMMAND ""
   LOG_CONFIGURE ON
@@ -130,7 +134,7 @@ ExternalProject_Add(arpack-ng-build
 )
 
 # Set variables for use by parent project
-set(ARPACK_LIBRARY "${ARPACK_INSTALL_DIR}/lib64/libarpack.a" CACHE FILEPATH "ARPACK library" FORCE)
+set(ARPACK_LIBRARY "${ARPACK_INSTALL_DIR}/lib/libarpack.a" CACHE FILEPATH "ARPACK library" FORCE)
 set(ARPACK_LIBRARIES ${ARPACK_LIBRARY} CACHE STRING "ARPACK libraries" FORCE)
 set(ARPACK_FOUND TRUE CACHE BOOL "ARPACK found" FORCE)
 
