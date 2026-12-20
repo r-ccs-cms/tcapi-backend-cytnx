@@ -731,14 +731,14 @@ namespace tcapi {
   // Linear combination (out-of-place)
   template <typename TenT>
   TenT linear_combine(context_handle_t<TenT>& ctx, const List<CRef<TenT>>& ins) {
-    TenT out;
     if (ins.empty()) {
-      return out;
+      throw std::invalid_argument("Cannot linear_combine empty list of tensors");
     }
     detail::require_initialized(ins, "linear_combine");
     detail::require_same_shape(ins, "linear_combine");
     detail::require_same_device(ins, "linear_combine");
 
+    TenT out;
     if (ins.size() == 1) {
       out.backend = ins[0].get().backend.clone();
       return out;
@@ -765,12 +765,11 @@ namespace tcapi {
   template <typename TenT> TenT linear_combine(context_handle_t<TenT>& ctx,
                                                const List<CRef<TenT>>& ins,
                                                const std::vector<elem_t<TenT>>& coefs) {
-    TenT out;
     if (ins.size() != coefs.size()) {
       throw std::invalid_argument("linear_combine: needs one coefficient per input");
     }
     if (ins.empty()) {
-      return out;
+      throw std::invalid_argument("Cannot linear_combine empty list of tensors");
     }
     detail::require_initialized(ins, "linear_combine");
     detail::require_same_shape(ins, "linear_combine");
@@ -779,6 +778,7 @@ namespace tcapi {
     // Accumulate into the first term, a fresh product that shares no storage with any input.
     // It keeps a non-contiguous first input's layout; the result's layout is unspecified, so
     // with later terms the product is made contiguous for speed.
+    TenT out;
     out.backend = ins[0].get().backend * coefs[0];
     if (ins.size() > 1) {
       out.backend.contiguous_();

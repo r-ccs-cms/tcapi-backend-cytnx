@@ -367,9 +367,9 @@ TEST_CASE("TCAPI linear_combine - zeroth-order inputs") {
 // linear_combine accumulates into one buffer it owns. These cases pin what that
 // must not change: no input is written, the result shares storage with none of
 // them, and inputs of different shapes are rejected rather than broadcast. They
-// also pin the rejection of a coefficient count other than the input count and
-// of a default-constructed input. The result's layout is unspecified, so no case
-// checks it.
+// also pin the rejection of a coefficient count other than the input count, of
+// an empty input list, and of a default-constructed input. The result's layout
+// is unspecified, so no case checks it.
 TEST_CASE_TEMPLATE("TCAPI linear_combine - accumulation into an owned buffer", Ten,
                    tcapi::CytnxTensor<cytnx::cytnx_float>, tcapi::CytnxTensor<cytnx::cytnx_double>,
                    tcapi::CytnxTensor<cytnx::cytnx_complex64>,
@@ -542,10 +542,15 @@ TEST_CASE_TEMPLATE("TCAPI linear_combine - accumulation into an owned buffer", T
     CHECK_THROWS_AS(
         tcapi::linear_combine<Ten>(ctx, {std::cref(a), std::cref(b)}, Coefs{1.0, 1.0, 1.0}),
         std::invalid_argument);
-    CHECK_THROWS_AS(tcapi::linear_combine<Ten>(ctx, {}, Coefs{1.0}), std::invalid_argument);
-    // No inputs, with no coefficients or none at all, still give a default-constructed tensor.
-    CHECK(tcapi::linear_combine<Ten>(ctx, {}, Coefs{}).backend.is_void());
-    CHECK(tcapi::linear_combine<Ten>(ctx, {}).backend.is_void());
+    CHECK_THROWS_WITH_AS(tcapi::linear_combine<Ten>(ctx, {}, Coefs{1.0}),
+                         "linear_combine: needs one coefficient per input", std::invalid_argument);
+  }
+
+  SUBCASE("An empty input list is rejected") {
+    CHECK_THROWS_WITH_AS(tcapi::linear_combine<Ten>(ctx, {}),
+                         "Cannot linear_combine empty list of tensors", std::invalid_argument);
+    CHECK_THROWS_WITH_AS(tcapi::linear_combine<Ten>(ctx, {}, Coefs{}),
+                         "Cannot linear_combine empty list of tensors", std::invalid_argument);
   }
 
   SUBCASE("Default-constructed inputs") {
