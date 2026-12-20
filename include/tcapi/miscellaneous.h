@@ -4,20 +4,11 @@
 #include <functional>
 #include <iterator>
 
-#include "tcapi/context_handle.h"
 #include "tcapi/cytnx_tensor_traits.h"
 #include "tcapi/read_only_getters.h"
 #include "tcapi/tensor_traits.h"
 
 namespace tcapi {
-
-  /**
-   * @brief Create context handle with GPU device (in-place version)
-   *
-   * @param ctx Context handle to initialize
-   * @param gpu_id GPU device ID (0-based)
-   */
-  void create_context(CytnxContextHandle& ctx, int gpu_id);
 
   /**
    * @brief Copy tensor elements to a range
