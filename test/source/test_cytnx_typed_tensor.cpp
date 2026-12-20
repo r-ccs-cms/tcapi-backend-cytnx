@@ -21,6 +21,12 @@
 #include "tcapi/tcapi.h"
 #include "tcapi/tensor_linear_algebra.h"
 
+using tcapi_test::check_contains;
+using tcapi_test::check_real_sample;
+using tcapi_test::make_sample;
+using tcapi_test::require_diagonal;
+using tcapi_test::thrown_message;
+
 TEST_CASE("CytnxTensor - Type Traits") {
   SUBCASE("Double precision real tensor") {
     using Tensor = tcapi::CytnxTensor<cytnx::cytnx_double>;

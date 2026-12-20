@@ -29,6 +29,9 @@
 #include "tcapict/elem_sweep.h"
 #include "tcapict/fixture.h"
 
+using tcapi_test::lazily_transposed;
+using tcapi_test::matrix_from;
+
 namespace {
 
   using Tensor = tcapi::CytnxTensor<cytnx::cytnx_double>;

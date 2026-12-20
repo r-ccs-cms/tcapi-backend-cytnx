@@ -30,6 +30,12 @@
 #include "message_check.h"
 #include "sample_tensor.h"
 
+using tcapi_test::CerrCapture;
+using tcapi_test::check_contains;
+using tcapi_test::check_real_sample;
+using tcapi_test::make_sample;
+using tcapi_test::thrown_message;
+
 TEST_CASE("tcapi::save file creation verification") {
   tcapi::context_handle_t<tcapi::CytnxTensor<cytnx::cytnx_complex128>> ctx;
   tcapi::create_context(ctx);
