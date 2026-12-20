@@ -40,7 +40,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "IntelLLVM")
   endif()
 endif()
 
-# arpack-ng needs a C compiler as well, and this project enables only C++
+# arpack-ng needs a C compiler as well, and this project does not enable C
 enable_language(C)
 
 check_language(Fortran)
@@ -95,8 +95,8 @@ if(CMAKE_CROSSCOMPILING AND NOT CMAKE_TOOLCHAIN_FILE)
   endforeach()
 endif()
 
-# The settings go through an initial cache file because ExternalProject_Add
-# breaks an argument that contains a double quote or a semicolon.
+# The settings go through an initial cache file because ExternalProject_Add, as
+# called below, breaks an argument that contains a double quote or a semicolon.
 set(arpack_forwarded_settings)
 foreach(var IN LISTS arpack_forwarded_vars)
   if(NOT "${${var}}" STREQUAL "")
@@ -115,6 +115,7 @@ ExternalProject_Add(arpack-ng-build
   BINARY_DIR ${ARPACK_BINARY_DIR}
   INSTALL_DIR ${ARPACK_INSTALL_DIR}
   CMAKE_ARGS
+    --fresh # drops the settings of an earlier configure that are no longer set
     -C${ARPACK_SETTINGS_FILE}
     -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
     -DCMAKE_C_COMPILER=${CMAKE_C_COMPILER}
@@ -138,10 +139,12 @@ ExternalProject_Add(arpack-ng-build
 # Configure arpack-ng again when a forwarded setting changes
 ExternalProject_Add_StepDependencies(arpack-ng-build configure "${ARPACK_SETTINGS_FILE}")
 
-# Set variables for use by parent project
-set(ARPACK_LIBRARY "${ARPACK_INSTALL_DIR}/lib/libarpack.a" CACHE FILEPATH "ARPACK library" FORCE)
-set(ARPACK_LIBRARIES ${ARPACK_LIBRARY} CACHE STRING "ARPACK libraries" FORCE)
-set(ARPACK_FOUND TRUE CACHE BOOL "ARPACK found" FORCE)
+# Set variables for use by parent project. They are not cached: the next
+# configure would take a cached ARPACK_LIBRARY for an installed ARPACK and skip
+# this file.
+set(ARPACK_LIBRARY "${ARPACK_INSTALL_DIR}/lib/libarpack.a")
+set(ARPACK_LIBRARIES ${ARPACK_LIBRARY})
+set(ARPACK_FOUND TRUE)
 
 # Create imported target for ARPACK
 add_library(ARPACK::ARPACK STATIC IMPORTED GLOBAL)
