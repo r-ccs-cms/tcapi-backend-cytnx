@@ -42,9 +42,9 @@ set(TCAPI_SPEC_VERSION "1.0-rc.1")
 
 # ---- Build Options ----
 
-option(ENABLE_ASAN_ODR "Enable AddressSanitizer ODR violation detection" OFF)
-option(ENABLE_ASAN_ODR_STRICT "Enable strict ASAN ODR detection (level 2)" OFF)
-option(ENABLE_ODR_INDICATOR "Enable ODR indicator symbols (default ON for non-Windows)" ON)
+option(TCAPI_ENABLE_ASAN_ODR "Enable AddressSanitizer ODR violation detection" OFF)
+option(TCAPI_ENABLE_ASAN_ODR_STRICT "Enable strict ASAN ODR detection (level 2)" OFF)
+option(TCAPI_ENABLE_ODR_INDICATOR "Enable ODR indicator symbols (default ON for non-Windows)" ON)
 
 # ---- Include guards ----
 
@@ -342,13 +342,16 @@ endif()
 
 # Function to configure ASAN ODR detection
 function(configure_asan_odr_detection target)
-  if(ENABLE_ASAN_ODR OR ENABLE_ASAN_ODR_STRICT)
+  if(TCAPI_ENABLE_ASAN_ODR OR TCAPI_ENABLE_ASAN_ODR_STRICT)
     # Check if compiler supports AddressSanitizer
     if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID MATCHES "GNU")
       message(STATUS "Enabling AddressSanitizer ODR detection for ${target}")
 
-      # Basic AddressSanitizer flags
-      target_compile_options(${target} PUBLIC
+      # Compile options stay PRIVATE so targets linking TCAPI do not inherit
+      # sanitizer instrumentation; the link option stays PUBLIC because a
+      # program linking an ASan-instrumented static library needs the ASan
+      # runtime.
+      target_compile_options(${target} PRIVATE
                 -fsanitize=address
                 -g
                 -O1
@@ -361,18 +364,18 @@ function(configure_asan_odr_detection target)
             )
 
       # ODR indicator symbols (enabled by default on non-Windows)
-      if(ENABLE_ODR_INDICATOR AND NOT WIN32)
-        target_compile_options(${target} PUBLIC
+      if(TCAPI_ENABLE_ODR_INDICATOR AND NOT WIN32)
+        target_compile_options(${target} PRIVATE
                     -fsanitize-address-use-odr-indicator
                 )
-      elseif(NOT ENABLE_ODR_INDICATOR)
-        target_compile_options(${target} PUBLIC
+      elseif(NOT TCAPI_ENABLE_ODR_INDICATOR)
+        target_compile_options(${target} PRIVATE
                     -fno-sanitize-address-use-odr-indicator
                 )
       endif()
 
       # Additional flags for better ODR detection
-      target_compile_options(${target} PUBLIC
+      target_compile_options(${target} PRIVATE
                 -fno-sanitize-recover=address  # Stop on first violation
                 -fno-common                    # Prevent common symbol merging
             )
@@ -393,7 +396,7 @@ function(configure_asan_odr_detection target)
       # those valid elements. The linker keeps one copy of each inline
       # std::vector function, instrumented or not, so this happens in TCAPI's
       # code as well as in Cytnx's. The project's ASan use is ODR-focused
-      # (ENABLE_ASAN_ODR), so this check is orthogonal.
+      # (TCAPI_ENABLE_ASAN_ODR), so this check is orthogonal.
       #
       # NOTE: this disables detect_container_overflow for the whole run of
       # every test that sets it. The trade-off is that libc++ std::vector
@@ -411,12 +414,16 @@ function(configure_asan_odr_detection target)
       # this runtime knob. Revisit if Cytnx adopts a custom allocator with
       # that specialization opted out.
       if(TEST ${target})
+        if(TCAPI_ENABLE_ASAN_ODR_STRICT)
+          set(odr_detection_level 2)
+        else()
+          set(odr_detection_level 1)
+        endif()
         set_tests_properties(${target} PROPERTIES
-                  ENVIRONMENT "ASAN_OPTIONS=detect_odr_violation=$<IF:$<BOOL:${ENABLE_ASAN_ODR_STRICT}>,2,1>:detect_container_overflow=0:abort_on_error=0"
+                  ENVIRONMENT "ASAN_OPTIONS=detect_odr_violation=${odr_detection_level}:detect_container_overflow=0:abort_on_error=0"
               )
+        message(STATUS "ASAN ODR detection level for ${target}: ${odr_detection_level}")
       endif()
-
-      message(STATUS "ASAN ODR detection level: $<IF:$<BOOL:${ENABLE_ASAN_ODR_STRICT}>,2 (strict),1 (normal)>")
 
     else()
       message(WARNING "AddressSanitizer ODR detection requested but compiler ${CMAKE_CXX_COMPILER_ID} may not support it")
