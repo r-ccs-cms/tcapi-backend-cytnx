@@ -71,10 +71,10 @@ string(REPLACE ";" " " BLAS_LIBRARIES_STR "${BLAS_LIBRARIES}")
 string(REPLACE ";" " " LAPACK_LIBRARIES_STR "${LAPACK_LIBRARIES}")
 
 # ExternalProject_Add configures arpack-ng in a separate CMake process, which
-# knows nothing of this configure's target. Without these settings it would build
-# for the host. CMake has made CMAKE_TOOLCHAIN_FILE absolute by now; a toolchain
-# file describes the target system itself, so the variables that do are needed
-# only without one.
+# receives only the settings passed to it. Without the ones below it builds for
+# whatever the compilers target by default. CMakeLists.txt has already made
+# CMAKE_TOOLCHAIN_FILE absolute. A toolchain file sets the system name, the
+# processor and the find roots itself, so those are forwarded only without one.
 set(arpack_forwarded_vars
   CMAKE_TOOLCHAIN_FILE
   CMAKE_SYSROOT
