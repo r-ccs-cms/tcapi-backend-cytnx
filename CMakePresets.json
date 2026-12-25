@@ -49,9 +49,9 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_CXX_STANDARD": "20",
         "TCAPI_BUILD_TESTS": "ON",
-        "ENABLE_ASAN_ODR": "ON",
-        "ENABLE_ASAN_ODR_STRICT": "OFF",
-        "ENABLE_ODR_INDICATOR": "ON",
+        "TCAPI_ENABLE_ASAN_ODR": "ON",
+        "TCAPI_ENABLE_ASAN_ODR_STRICT": "OFF",
+        "TCAPI_ENABLE_ODR_INDICATOR": "ON",
         "USE_HPTT": "ON",
         "HPTT_ENABLE_ARM": "OFF"
       },

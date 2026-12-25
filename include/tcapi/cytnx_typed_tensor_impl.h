@@ -996,7 +996,9 @@ namespace tcapi {
     // zero for values under ~1e-154 and overflow above ~1e154 — and the
     // criterion the spec defines as scale-invariant would stop being so at the
     // ends of the double range. Scaled, no square exceeds 1, and one that
-    // underflows was contributing less than 1e-308 of the total anyway.
+    // underflows was contributing less than 1e-308 of the total anyway. The
+    // selection below counts a value whose square rounds to 0 as carrying no
+    // weight.
     const double s_max = [&]() -> double {
       if (bond_dim == 0) {
         return 0.0;
@@ -1094,18 +1096,23 @@ namespace tcapi {
 
     bond_dim_t<TenT> new_bond_dim = bond_dim;
 
-    if (target_trunc_err > 0.0 && bond_dim > chi_min && all_s2 > 0.0 && have_s2) {
+    // all_s2 is NaN when a singular value is infinite; epsilon then says nothing
+    // about any chi, and the selection does not run.
+    if (target_trunc_err >= 0.0 && bond_dim > chi_min && all_s2 >= 0.0 && have_s2) {
       auto select_chi = [&](auto s_data) {
         // Walk chi downward, so tail_s2 is a running sum over exactly the
         // values dropping to that chi discards. epsilon is monotone in chi, so
         // the last chi that met the bound is the smallest one that does.
         //
-        // epsilon is narrowed to real_t<TenT> before the comparison, because
-        // that is the type target_trunc_err is declared in. The accumulation
-        // runs in double whatever the element type, so on a single-precision
-        // instantiation the quotient carries bits the parameter cannot
-        // represent; comparing without narrowing would settle the test on a
-        // distinction no caller can express in the argument it passes.
+        // For a positive target, epsilon is narrowed to real_t<TenT> before
+        // the comparison, because that is the type target_trunc_err is
+        // declared in. The accumulation runs in double whatever the element
+        // type, so on a single-precision instantiation the quotient carries
+        // bits the parameter cannot represent; comparing without narrowing
+        // would settle the test on a distinction no caller can express in the
+        // argument it passes. At a target of 0 the discarded weight itself is
+        // compared with 0, in double: narrowed to float, a tiny nonzero weight
+        // can become 0, and the value that carries it would be dropped.
         double tail_s2 = 0.0;
         bond_dim_t<TenT> chosen = bond_dim;
         for (bond_dim_t<TenT> chi = bond_dim; chi > chi_min; --chi) {
@@ -1113,15 +1120,24 @@ namespace tcapi {
           tail_s2 += v * v;
           // tail_s2 == sum_{i >= chi-1} (s_i / s_max)^2, the scaled weight
           // that retaining chi-1 drops.
-          const auto epsilon = static_cast<real_t<TenT>>((svd_cut_s2 + tail_s2) / all_s2);
-          if (epsilon > target_trunc_err) {
+          const double discarded_s2 = svd_cut_s2 + tail_s2;
+          const bool exceeds
+              = target_trunc_err == 0.0
+                    ? discarded_s2 > 0.0
+                    : static_cast<real_t<TenT>>(discarded_s2 / all_s2) > target_trunc_err;
+          if (exceeds) {
             break;
           }
           chosen = chi - 1;
         }
         return chosen;
       };
-      if (s_host.dtype() == cytnx::Type.Double) {
+      if (all_s2 == 0.0) {
+        // Every singular value is zero (epsilon is 0/0), so no discarded value
+        // carries weight and chi shrinks to chi_min, but not to 0: Cytnx cannot
+        // slice a tensor to an empty range.
+        new_bond_dim = std::max<bond_dim_t<TenT>>(chi_min, 1);
+      } else if (s_host.dtype() == cytnx::Type.Double) {
         new_bond_dim = select_chi(detail::host_values<double>(s_host));
       } else if (s_host.dtype() == cytnx::Type.Float) {
         new_bond_dim = select_chi(detail::host_values<float>(s_host));

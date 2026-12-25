@@ -31,6 +31,7 @@ set(tcapi_examples simple_tensor_operations basic_tensor_example svd_example ten
 
 foreach(example IN LISTS tcapi_examples)
   tcapi_enable_warnings(${example})
+  configure_asan_odr_detection(${example})
 endforeach()
 
 # Install examples (optional)

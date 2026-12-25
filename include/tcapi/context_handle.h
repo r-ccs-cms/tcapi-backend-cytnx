@@ -45,30 +45,29 @@ namespace tcapi {
   /// and the CPU otherwise
   template <> void create_context(CytnxContextHandle& ctx);
 
+  /**
+   * @brief Create context handle with GPU device (in-place version)
+   *
+   * @param ctx Context handle to initialize
+   * @param gpu_id GPU device ID (0-based)
+   */
+  void create_context(CytnxContextHandle& ctx, int gpu_id);
+
   /// @brief Destroy context handle
   template <> void destroy_context(CytnxContextHandle& ctx);
-
-  void create_context(CytnxContextHandle& ctx, int gpu_id);
 
   /**
    * @brief Context handle for Cytnx backend
    *
-   * This class wraps an integer device ID and restricts direct assignment.
-   * Only create_context() is allowed to change the value after construction,
-   * preventing accidental misuse like `ctx = 0;`.
-   * The handle does not convert to int either; get() reads the device ID.
-   * Default-constructed handles target CPU (cytnx::Device.cpu == -1).
+   * Every handle holds a valid Cytnx device ID: a default-constructed handle targets the CPU
+   * (cytnx::Device.cpu == -1), and default_device() and gpu() return handles for the devices they
+   * choose or check. Construction and assignment from int are deleted to prevent accidental misuse
+   * like `ctx = 0;`, while copy and move assignment replace a handle's device with another
+   * handle's. The handle does not convert to int either; get() reads the device ID.
    */
   class CytnxContextHandle {
   private:
     int value_;
-
-    // Only create_context can call this
-    void set_value(int v) { value_ = v; }
-
-    // Friend declarations to allow create_context access
-    template <typename T, typename> friend void create_context(T& ctx);
-    friend void create_context(CytnxContextHandle& ctx, int gpu_id);
 
   public:
     // Default to CPU device (cytnx::Device.cpu == -1); valid immediately after construction (RAII)
@@ -89,6 +88,13 @@ namespace tcapi {
     // deleted, the conversion still takes part in overload resolution, so such a call cannot
     // silently select another overload instead.
     operator int() const = delete;
+
+    /// @brief Return a handle for GPU 0 when Cytnx reports a GPU and the CPU otherwise.
+    [[nodiscard]] static CytnxContextHandle default_device();
+
+    /// @brief Return a handle for the given GPU after checking that a GPU is available and
+    /// gpu_id is in range.
+    [[nodiscard]] static CytnxContextHandle gpu(int gpu_id);
 
     // Explicit getter
     [[nodiscard]] int get() const { return value_; }

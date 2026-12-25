@@ -270,6 +270,29 @@ TEST_CASE("CytnxTensor - context handle does not convert to int") {
   static_assert(!detected<pick_call, tcapi::CytnxContextHandle>::value);
 }
 
+// create_context assigns what the static members return, so comparing the two would not show a
+// wrong device. The expected devices are therefore written out.
+TEST_CASE("CytnxTensor - context handles target the expected device") {
+  const int default_device = cytnx::Device.Ngpus > 0 ? cytnx::Device.cuda : cytnx::Device.cpu;
+  CHECK(tcapi::CytnxContextHandle{}.get() == cytnx::Device.cpu);
+  CHECK(tcapi::CytnxContextHandle::default_device().get() == default_device);
+
+  tcapi::CytnxContextHandle ctx;
+  tcapi::create_context(ctx);
+  CHECK(ctx.get() == default_device);
+  tcapi::destroy_context(ctx);
+
+  if (cytnx::Device.Ngpus == 0) {
+    CHECK_THROWS_AS(tcapi::CytnxContextHandle::gpu(0), std::runtime_error);
+    MESSAGE("Skipping GPU handle checks - no CUDA devices available");
+  } else {
+    const int last_id = cytnx::Device.Ngpus - 1;
+    CHECK(tcapi::CytnxContextHandle::gpu(last_id).get() == cytnx::Device.cuda + last_id);
+    CHECK_THROWS_AS(tcapi::CytnxContextHandle::gpu(-1), std::out_of_range);
+    CHECK_THROWS_AS(tcapi::CytnxContextHandle::gpu(cytnx::Device.Ngpus), std::out_of_range);
+  }
+}
+
 // The templates below take the same T& parameter as the library's, so the calls in the test case
 // are ambiguous if a library template stays viable for OwnHandle.
 namespace {
