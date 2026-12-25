@@ -1,16 +1,21 @@
 #include <doctest/doctest.h>
 #include <tcapi/tcapi.h>
+#include <tcapict/fixture.h>
 
 #include <cmath>
 #include <complex>
+#include <cstddef>
 #include <cytnx.hpp>
+#include <limits>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "detected.h"
 #include "diagonal_check.h"
+#include "matrix_fill.h"
 
+using tcapi_test::matrix_from;
 using tcapi_test::require_diagonal;
 
 TEST_CASE("TCAPI Eigenvalue - invalid num_of_bds_as_row") {
@@ -318,8 +323,8 @@ TEST_CASE("TCAPI trunc_svd - a tail below the accumulation's resolution still co
 // leave both the retained chi and the reported error alone. Squaring singular
 // values as they come breaks that at the ends of the double range -- at scale
 // 1e-200 the fixture's diag(2e-200, 1e-200) squares to 4e-400 and 1e-400, both
-// of which underflow to zero, so the total does too and the selection is
-// skipped entirely. epsilon(chi=1) is 0.2 whatever the scale.
+// of which underflow to zero, so the total does too and the matrix is taken
+// for a zero one. epsilon(chi=1) is 0.2 whatever the scale.
 TEST_CASE("TCAPI trunc_svd - the relative criterion holds at extreme scales") {
   using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
   tcapi::context_handle_t<Ten> ctx;
@@ -391,4 +396,138 @@ TEST_CASE("TCAPI SVD - large matrix exercises gesdd path (64x64 identity)") {
   }
 
   tcapi::destroy_context(ctx);
+}
+
+namespace {
+
+  template <typename Ten> Ten diagonal_matrix(tcapi::context_handle_t<Ten>& ctx,
+                                              const std::vector<tcapi::real_t<Ten>>& values) {
+    return matrix_from<Ten>(ctx, values.size(), values.size(), [&](std::size_t i, std::size_t j) {
+      return i == j ? values[i] : tcapi::real_t<Ten>{0};
+    });
+  }
+
+  // Truncates diag(values) and checks that the singular values kept are the first `kept` of
+  // `values`, that u, s_diag and v_dag have matching shapes and multiply back to the diagonal
+  // matrix of those values, and that trunc_err is `expected_err`. `tail` is what follows trunc_err
+  // in the call, so that it selects the overload.
+  template <typename Ten, typename... Tail>
+  void check_truncation(tcapi::context_handle_t<Ten>& ctx,
+                        const std::vector<tcapi::real_t<Ten>>& values, std::size_t kept,
+                        double expected_err, Tail... tail) {
+    using Real = tcapi::real_t<Ten>;
+    const std::size_t n = values.size();
+    const Ten a = diagonal_matrix<Ten>(ctx, values);
+    Ten u, v_dag;
+    tcapi::real_ten_t<Ten> s_diag;
+    Real trunc_err = -1;
+    tcapi::trunc_svd(ctx, a, 1, u, s_diag, v_dag, trunc_err, tail...);
+
+    REQUIRE(tcapi::shape(ctx, u) == tcapi::shape_t<Ten>{n, kept});
+    REQUIRE(tcapi::shape(ctx, v_dag) == tcapi::shape_t<Ten>{kept, n});
+    const std::vector<double> s = require_diagonal(ctx, s_diag);
+    REQUIRE(s.size() == kept);
+    std::vector<Real> truncated(values);
+    for (std::size_t i = 0; i < n; ++i) {
+      if (i < kept) {
+        CHECK(s[i] == doctest::Approx(static_cast<double>(values[i])));
+        // Approx takes 0 for a tiny value.
+        CHECK((s[i] > 0.0) == (values[i] > 0));
+        // Scale the columns of u by sigma, so that one contraction gives the product.
+        for (std::size_t row = 0; row < n; ++row) {
+          tcapi::set_elem(ctx, u, {row, i},
+                          tcapi::get_elem(ctx, u, {row, i}) * static_cast<Real>(s[i]));
+        }
+      } else {
+        truncated[i] = 0;
+      }
+    }
+    Ten product;
+    tcapi::contract(ctx, u, "ik", v_dag, "kj", product, "ij");
+    CHECK(tcapi::close(ctx, product, diagonal_matrix<Ten>(ctx, truncated), Real(1e-5)));
+    CHECK(trunc_err == doctest::Approx(expected_err));
+  }
+
+}  // namespace
+
+// A target of 0 admits every chi whose discarded weight is exactly 0, in the general form and in
+// the (chi_max, s_min) form, which TCAPI V1 defines as the general one with chi_min = 1 and a
+// target of 0. The inputs with zeros are diagonal, because the SVD of a general rank-deficient
+// matrix returns rounding noise in place of the zeros; the first subcase requires exact ones.
+TEST_CASE_TEMPLATE_DEFINE("TCAPI trunc_svd - a target_trunc_err of 0", Ten, trunc_svd_zero_target) {
+  using Bond = tcapi::bond_dim_t<Ten>;
+  using Real = tcapi::real_t<Ten>;
+  tcapict::tcapi_test_fixture<Ten> fixture;
+  auto& ctx = fixture.context();
+
+  SUBCASE("drops exact zeros down to chi_min") {
+    const std::vector<Real> rank_two = {3, 1, 0, 0};
+    Ten u, v_dag;
+    tcapi::real_ten_t<Ten> s_diag;
+    tcapi::svd(ctx, diagonal_matrix<Ten>(ctx, rank_two), 1, u, s_diag, v_dag);
+    REQUIRE(require_diagonal(ctx, s_diag)[2] == 0.0);
+
+    check_truncation<Ten>(ctx, rank_two, 2, 0.0, Bond{4}, Real{0});
+    check_truncation<Ten>(ctx, rank_two, 2, 0.0, Bond{4}, Real{0}, Bond{1}, Real{0});
+    check_truncation<Ten>(ctx, rank_two, 3, 0.0, Bond{4}, Real{0}, Bond{3}, Real{0});
+  }
+
+  SUBCASE("keeps chi_min values of a zero matrix, at least 1, and no more than chi_max left") {
+    const std::vector<Real> zeros = {0, 0, 0};
+    check_truncation<Ten>(ctx, zeros, 1, 0.0, Bond{3}, Real{0});
+    check_truncation<Ten>(ctx, zeros, 2, 0.0, Bond{3}, Real{0}, Bond{2}, Real{0});
+    check_truncation<Ten>(ctx, zeros, 1, 0.0, Bond{1}, Real{0}, Bond{2}, Real{0});
+    check_truncation<Ten>(ctx, zeros, 1, 0.0, Bond{3}, Real{0}, Bond{0}, Real{0});
+    // A target above 0 admits whatever a target of 0 does.
+    check_truncation<Ten>(ctx, zeros, 1, 0.0, Bond{3}, Real{0}, Bond{1}, Real(1e-3));
+  }
+
+  SUBCASE("drops nothing more once chi_max or s_min has cut some weight") {
+    const std::vector<Real> values = {3, 2, 1};
+    check_truncation<Ten>(ctx, values, 2, 1.0 / 14.0, Bond{2}, Real{0});
+    check_truncation<Ten>(ctx, values, 2, 1.0 / 14.0, Bond{3}, Real{1.5}, Bond{1}, Real{0});
+  }
+
+  SUBCASE("drops nothing when the largest singular value overflows to infinity") {
+    const Real big = std::numeric_limits<Real>::max();
+    const Ten a = matrix_from<Ten>(
+        ctx, 2, 2, [&](std::size_t i, std::size_t j) { return i + j == 2 ? -big / 3 : big; });
+    Ten u, v_dag;
+    tcapi::real_ten_t<Ten> s_diag;
+    Real trunc_err = -1;
+    tcapi::trunc_svd(ctx, a, 1, u, s_diag, v_dag, trunc_err, Bond{2}, Real{0});
+    const std::vector<double> s = require_diagonal(ctx, s_diag);
+    REQUIRE(s.size() == 2);
+    REQUIRE(std::isinf(s[0]));
+    CHECK(s[1] > 0.0);
+  }
+
+  SUBCASE("is not what a negative or NaN target means") {
+    const Real nan = std::numeric_limits<Real>::quiet_NaN();
+    check_truncation<Ten>(ctx, {3, 1, 0}, 3, 0.0, Bond{3}, Real{0}, Bond{1}, Real{-1});
+    check_truncation<Ten>(ctx, {3, 1, 0}, 3, 0.0, Bond{3}, Real{0}, Bond{1}, nan);
+  }
+}
+
+TEST_CASE_TEMPLATE_APPLY(trunc_svd_zero_target, tcapi::supported_ten_types_t);
+
+// (1e-25)^2 is 0 as a float but not as a double, the type the weight is summed in, so the value
+// carries weight and stays, while the exact 0 after it goes.
+TEST_CASE_TEMPLATE("TCAPI trunc_svd - a target_trunc_err of 0 keeps weights below float's range",
+                   Ten, tcapi::CytnxTensor<cytnx::cytnx_float>,
+                   tcapi::CytnxTensor<cytnx::cytnx_complex64>) {
+  using Bond = tcapi::bond_dim_t<Ten>;
+  tcapict::tcapi_test_fixture<Ten> fixture;
+  auto& ctx = fixture.context();
+  check_truncation<Ten>(ctx, {1.0F, 1e-25F, 0.0F}, 2, 0.0, Bond{3}, 0.0F);
+  check_truncation<Ten>(ctx, {1.0F, 1e-25F, 0.0F}, 2, 0.0, Bond{3}, 0.0F, Bond{1}, 0.0F);
+}
+
+// (1e-170)^2 is 0 as a double too, so the value carries no weight and goes.
+TEST_CASE_TEMPLATE("TCAPI trunc_svd - a target_trunc_err of 0 drops weights below double's range",
+                   Ten, tcapi::CytnxTensor<cytnx::cytnx_double>,
+                   tcapi::CytnxTensor<cytnx::cytnx_complex128>) {
+  using Bond = tcapi::bond_dim_t<Ten>;
+  tcapict::tcapi_test_fixture<Ten> fixture;
+  check_truncation<Ten>(fixture.context(), {1.0, 1e-170}, 1, 0.0, Bond{2}, 0.0);
 }
