@@ -441,21 +441,21 @@ TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_do
 
   // The calls below are valid. Their output orders, except the matrix product's at the end, are not
   // their own inverses, so applying the inverse of the right permutation fails as well.
-  const auto a_val = [](std::size_t i, std::size_t j) { return 10.0 * i + j + 1.0; };
-  const auto b_val
-      = [](std::size_t j, std::size_t k, std::size_t l) { return 100.0 * j + 10.0 * k + l + 1.0; };
-  const auto a = matrix_from<Ten>(ctx, 2, 3, a_val);
-  const auto b = tensor_from<Ten>(
-      ctx, {3, 4, 5}, [&](const tcapi::elem_coors_t<Ten>& c) { return b_val(c[0], c[1], c[2]); });
+  using Coor = tcapi::elem_coor_t<Ten>;
+  using Coors = tcapi::elem_coors_t<Ten>;
+  const auto a_at = tcapict::ramp_over<Ten>({2, 3}, 1.0);
+  const auto b_at = tcapict::ramp_over<Ten>({3, 4, 5}, 7.0);
+  const auto a = tensor_from<Ten>(ctx, {2, 3}, a_at);
+  const auto b = tensor_from<Ten>(ctx, {3, 4, 5}, b_at);
   // a(i, j) and b(j, k, l) summed over j, with the bonds in the order k, l, i.
-  const auto product = tensor_from<Ten>(ctx, {4, 5, 2}, [&](const tcapi::elem_coors_t<Ten>& c) {
+  const auto product = tensor_from<Ten>(ctx, {4, 5, 2}, [&](const Coors& c) {
     double sum = 0.0;
-    for (std::size_t j = 0; j < 3; ++j) sum += a_val(c[2], j) * b_val(j, c[0], c[1]);
+    for (Coor j = 0; j < 3; ++j) sum += a_at({c[2], j}) * b_at({j, c[0], c[1]});
     return sum;
   });
   // a(i, j) times b(k, l, m), with the bonds in the order k, i, j, l, m.
-  const auto outer = tensor_from<Ten>(ctx, {3, 2, 3, 4, 5}, [&](const tcapi::elem_coors_t<Ten>& c) {
-    return a_val(c[1], c[2]) * b_val(c[0], c[3], c[4]);
+  const auto outer = tensor_from<Ten>(ctx, {3, 2, 3, 4, 5}, [&](const Coors& c) {
+    return a_at({c[1], c[2]}) * b_at({c[0], c[3], c[4]});
   });
 
   SUBCASE("An output order that permutes the free bonds") {
@@ -481,12 +481,12 @@ TEST_CASE_FIXTURE(tcapict::tcapi_test_fixture<tcapi::CytnxTensor<cytnx::cytnx_do
     check_same_elements(*this, c, outer);
 
     // The transpose of a matrix multiplied by itself.
-    c = matrix_from<Ten>(ctx, 2, 2, a_val);
+    const auto m_at = tcapict::ramp_over<Ten>({2, 2}, 1.0);
+    c = tensor_from<Ten>(ctx, {2, 2}, m_at);
     tcapi::contract<Ten>(ctx, c, "ij", c, "jk", c, "ki");
-    check_same_elements(
-        *this, c, tensor_from<Ten>(ctx, {2, 2}, [&](const tcapi::elem_coors_t<Ten>& k_i) {
-          return a_val(k_i[1], 0) * a_val(0, k_i[0]) + a_val(k_i[1], 1) * a_val(1, k_i[0]);
-        }));
+    check_same_elements(*this, c, tensor_from<Ten>(ctx, {2, 2}, [&](const Coors& k_i) {
+      return m_at({k_i[1], 0}) * m_at({0, k_i[0]}) + m_at({k_i[1], 1}) * m_at({1, k_i[0]});
+    }));
   }
 }
 
