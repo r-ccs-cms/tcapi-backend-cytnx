@@ -232,7 +232,8 @@ namespace {
       return traits_type::to_int_type(*gptr());
     }
 
-    // Returns what one refill gives, fewer bytes than asked for, before the end of the data.
+    // Returns at most what one refill gives, so it can return fewer bytes than asked for before the
+    // end of the data.
     std::streamsize xsgetn(char* to, std::streamsize count) override {
       if (gptr() == egptr() && underflow() == traits_type::eof()) return 0;
       const auto given = std::min<std::streamsize>(count, egptr() - gptr());
@@ -777,7 +778,8 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load names a path it cannot load from") {
   }
 }
 
-// Cytnx reads each field without checking that it got it, so every length is a case of its own.
+// Cytnx reads each field without checking that it got it, so every length of the header is a case
+// of its own; the element data is one read.
 // The shapes give a header with and without a shape, and element data of no size and of one larger
 // than a file buffer.
 TEST_CASE_FIXTURE(SaveFixture, "tcapi::load tells a truncated tensor from a whole one") {

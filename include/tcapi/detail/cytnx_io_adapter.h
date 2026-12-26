@@ -181,8 +181,8 @@ namespace tcapi::detail {
     }
   }
 
-  // Passes every read on to `source`. Once `source` ends early or throws, it fills that read and
-  // every later one with 0xFF bytes instead, and remembers it.
+  // Passes each block read, the only kind Cytnx makes, on to `source`. Once `source` ends early or
+  // throws, it fills that read and every later one with 0xFF bytes instead, and remembers it.
   //
   // Cytnx checks none of its reads. A std::fstream stops reading at the first end or exception of
   // its buffer, so without this one Cytnx would go on with uninitialized memory. In the fields
@@ -289,10 +289,9 @@ namespace tcapi::detail {
 
   // Writes `a` to `out`, and rethrows a cytnx::error as std::runtime_error naming `target`; any
   // other exception passes through unchanged.
-  // Tensor::Save, the call Cytnx documents for writing a tensor in the format Tensor::Load
-  // reads, would write a path without an extension to `<path>.cytn`. _Save, which Save calls
-  // once it has chosen the file, writes to the stream it is given, so the file written is the
-  // path tcapi::load reads.
+  // Tensor::Save, the call Cytnx documents for writing a tensor, takes only a path, and writes one
+  // without an extension to `<path>.cytn`. _Save, which Save calls once it has chosen the file,
+  // writes to the stream it is given.
   inline void write_tensor(const cytnx::Tensor& a, std::fstream& out, const std::string& target) {
     try {
       a._Save(out);
