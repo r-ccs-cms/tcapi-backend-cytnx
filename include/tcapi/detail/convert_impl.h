@@ -5,7 +5,6 @@
 #include <sstream>
 #include <string>
 #include <type_traits>
-#include <utility>
 
 #include "tcapi/cytnx_tensor_traits.h"
 #include "tcapi/cytnx_typed_tensor.h"
@@ -53,11 +52,14 @@ namespace tcapi {
    * (e.g., CytnxTensor<double> -> CytnxTensor<std::complex<double>>). Casting complex elements
    * to a real element type throws; tcapi::real and tcapi::imag take that role.
    *
+   * t2 is on ctx2's device whatever device t1 is on, and shares no storage with t1. A
+   * default-constructed t1 makes t2 default-constructed, whatever device ctx2 names.
+   *
    * @tparam ElemT1 Source element type
    * @tparam ElemT2 Target element type
-   * @param ctx1 Source context (device)
+   * @param ctx1 Source context; it does not affect t2, and t1 need not be on its device
    * @param t1 Source tensor
-   * @param ctx2 Target context (device)
+   * @param ctx2 Target context, whose device t2 is put on
    * @param t2 Target tensor (output)
    */
   template <typename ElemT1, typename ElemT2>
@@ -97,16 +99,8 @@ namespace tcapi {
       converted = t1.backend.astype(target_type);
     }
 
-    // Handle device transfer if contexts differ
-    if (ctx1.get() != ctx2.get()) {
-      if (ctx2.get() >= 0) {  // GPU device
-        converted = converted.to(ctx2.get());
-      } else if (ctx2.get() == cytnx::Device.cpu) {  // CPU device
-        converted = converted.to(cytnx::Device.cpu);
-      }
-    }
-
-    t2.backend = std::move(converted);
+    // to() returns the tensor itself when it is already on ctx2's device.
+    t2.backend = converted.to(ctx2.get());
   }
 
 }  // namespace tcapi
