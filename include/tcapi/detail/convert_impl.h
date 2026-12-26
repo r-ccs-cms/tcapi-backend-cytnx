@@ -13,38 +13,6 @@
 
 namespace tcapi {
 
-  namespace detail {
-    // Helper function to get Cytnx type ID from C++ type
-    template <typename ElemT> constexpr unsigned int get_cytnx_type_id() {
-      if constexpr (std::is_same_v<ElemT, cytnx::cytnx_double>) {
-        return cytnx::Type.Double;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_float>) {
-        return cytnx::Type.Float;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_complex128>) {
-        return cytnx::Type.ComplexDouble;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_complex64>) {
-        return cytnx::Type.ComplexFloat;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_int64>) {
-        return cytnx::Type.Int64;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_uint64>) {
-        return cytnx::Type.Uint64;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_int32>) {
-        return cytnx::Type.Int32;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_uint32>) {
-        return cytnx::Type.Uint32;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_int16>) {
-        return cytnx::Type.Int16;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_uint16>) {
-        return cytnx::Type.Uint16;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_bool>) {
-        return cytnx::Type.Bool;
-      } else {
-        static_assert(sizeof(ElemT) == 0, "Unsupported element type for Cytnx conversion");
-        return cytnx::Type.Void;
-      }
-    }
-  }  // namespace detail
-
   /**
    * @brief Convert between different CytnxTensor<ElemT> specializations
    *
@@ -83,9 +51,9 @@ namespace tcapi {
       }
       info << shape[i];
     }
-    info << "], ElemT1=" << cytnx::Type_class::getname(detail::get_cytnx_type_id<ElemT1>())
-         << " -> ElemT2=" << cytnx::Type_class::getname(detail::get_cytnx_type_id<ElemT2>())
-         << ", ctx1=" << ctx1.get() << " -> ctx2=" << ctx2.get();
+    info << "], ElemT1=" << detail::dtype_name<ElemT1>()
+         << " -> ElemT2=" << detail::dtype_name<ElemT2>() << ", ctx1=" << ctx1.get()
+         << " -> ctx2=" << ctx2.get();
 
     TCAPI_TIME_FUNCTION_WITH_INFO("tcapi::convert", info.str());
 
@@ -95,8 +63,7 @@ namespace tcapi {
       converted = t1.backend.clone();
     } else {
       // Convert element type using Cytnx's astype
-      unsigned int target_type = detail::get_cytnx_type_id<ElemT2>();
-      converted = t1.backend.astype(target_type);
+      converted = t1.backend.astype(cytnx::Type_class::cy_typeid_v<ElemT2>);
     }
 
     // to() returns the tensor itself when it is already on ctx2's device.

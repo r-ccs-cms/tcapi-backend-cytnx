@@ -106,4 +106,13 @@ namespace tcapi {
       = std::tuple<CytnxTensor<cytnx::cytnx_float>, CytnxTensor<cytnx::cytnx_double>,
                    CytnxTensor<cytnx::cytnx_complex64>, CytnxTensor<cytnx::cytnx_complex128>>;
 
+  namespace detail {
+
+    /// True when `Tuple` is a std::tuple that lists `T`.
+    template <typename T, typename Tuple> inline constexpr bool tuple_contains_v = false;
+    template <typename T, typename... Ts>
+    inline constexpr bool tuple_contains_v<T, std::tuple<Ts...>> = (std::is_same_v<T, Ts> || ...);
+
+  }  // namespace detail
+
 }  // namespace tcapi
