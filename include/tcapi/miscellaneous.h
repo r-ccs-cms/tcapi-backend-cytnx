@@ -79,13 +79,14 @@ namespace tcapi {
 
   /**
    * @brief Convert tensor between different types. Casting complex elements to a real element
-   * type throws; use tcapi::real or tcapi::imag instead.
+   * type throws; use tcapi::real or tcapi::imag instead. The output is on ctx2's device whatever
+   * device t1 is on; a default-constructed t1 makes t2 default-constructed.
    *
    * @tparam Ten1T First tensor type
    * @tparam Ten2T Second tensor type
-   * @param ctx1 Context handle for first tensor type
+   * @param ctx1 Context handle for first tensor type; t1 need not be on its device
    * @param t1 Input tensor
-   * @param ctx2 Context handle for second tensor type
+   * @param ctx2 Context handle for second tensor type, whose device t2 is put on
    * @param t2 Output tensor
    */
   template <typename Ten1T, typename Ten2T> void convert(context_handle_t<Ten1T>& ctx1,

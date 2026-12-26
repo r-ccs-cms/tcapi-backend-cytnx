@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 #include <tcapi/tcapi.h>
 
+#include <algorithm>
+#include <array>
 #include <cytnx.hpp>
 #include <functional>
 #include <initializer_list>
@@ -212,4 +214,62 @@ TEST_CASE("TCAPI host_values - accepts a CPU tensor and rejects a GPU one") {
   if (skip_without_gpu()) return;
   const cytnx::Tensor on_gpu = on_cpu.to(cytnx::Device.cuda);
   CHECK_THROWS_AS(tcapi::detail::host_values<double>(on_gpu), std::logic_error);
+}
+
+// The combinations include two handles that name the same device, with t1 on another.
+TEST_CASE_TEMPLATE("TCAPI convert - the output is on the target context's device", Out,
+                   tcapi::CytnxTensor<cytnx::cytnx_double>,
+                   tcapi::CytnxTensor<cytnx::cytnx_complex128>) {
+  if (skip_without_gpu()) return;
+
+  using In = tcapi::CytnxTensor<cytnx::cytnx_double>;
+  // A default-constructed handle targets the CPU.
+  std::array<tcapi::CytnxContextHandle, 2> contexts;
+  tcapi::create_context(contexts[1], 0);  // GPU 0
+
+  const cytnx::Tensor matrix = cytnx::arange(6).astype(cytnx::Type.Double).reshape({2, 3});
+  const cytnx::Tensor permuted = matrix.permute({1, 0});
+  REQUIRE_FALSE(permuted.is_contiguous());
+  const cytnx::Tensor zeroth_order = cytnx::ones({}, cytnx::Type.Double);
+  const cytnx::Tensor zero_size = cytnx::zeros({0, 3}, cytnx::Type.Double);
+
+  for (const cytnx::Tensor* values : {&matrix, &permuted, &zeroth_order, &zero_size}) {
+    const cytnx::Tensor expected = values->contiguous();
+    for (const auto& source : contexts) {
+      for (auto& ctx1 : contexts) {
+        for (auto& ctx2 : contexts) {
+          CAPTURE(values->shape().size());
+          CAPTURE(source.get());
+          CAPTURE(ctx1.get());
+          CAPTURE(ctx2.get());
+          const In t1(values->to(source.get()));
+          Out t2;
+          tcapi::convert(ctx1, t1, ctx2, t2);
+
+          CHECK(t1.backend.device() == source.get());
+          CHECK(t2.backend.device() == ctx2.get());
+          CHECK_FALSE(t2.backend.same_data(t1.backend));
+          CHECK(t2.backend.shape() == values->shape());
+          const cytnx::Tensor host = t2.backend.to(cytnx::Device.cpu).contiguous();
+          CHECK(std::ranges::equal(tcapi::detail::host_values<tcapi::elem_t<Out>>(host),
+                                   tcapi::detail::host_values<double>(expected)));
+        }
+      }
+    }
+  }
+}
+
+TEST_CASE("TCAPI convert - a default-constructed input") {
+  using In = tcapi::CytnxTensor<cytnx::cytnx_double>;
+  using Out = tcapi::CytnxTensor<cytnx::cytnx_complex128>;
+  tcapi::CytnxContextHandle cpu_ctx;
+  tcapi::CytnxContextHandle default_ctx;
+  tcapi::create_context(default_ctx);  // GPU 0 when there is a GPU
+
+  for (auto* ctx : {&cpu_ctx, &default_ctx}) {
+    const In t1;
+    Out t2 = tcapi::zeros<Out>(*ctx, {2});
+    tcapi::convert(*ctx, t1, *ctx, t2);
+    CHECK(t2.backend.is_void());
+  }
 }
