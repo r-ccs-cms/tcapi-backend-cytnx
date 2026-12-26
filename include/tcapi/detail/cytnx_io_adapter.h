@@ -182,12 +182,13 @@ namespace tcapi::detail {
   }
 
   // Passes each block read, the only kind Cytnx makes, on to `source`. Once `source` ends early or
-  // throws, it fills that read and every later one with 0xFF bytes instead, and remembers it.
+  // throws, it remembers that and reports that read and every later one as complete, with 0xFF
+  // bytes for a field.
   //
   // Cytnx checks none of its reads. A std::fstream stops reading at the first end or exception of
-  // its buffer, so without this one Cytnx would go on with uninitialized memory. In the fields
-  // Cytnx reads, 0xFF bytes are no valid magic number, version or element type, and as a device
-  // they are the CPU, so Cytnx never allocates on a GPU because of a missing field.
+  // its buffer, so without this one Cytnx would go on with uninitialized fields. 0xFF bytes are no
+  // valid magic number, version or element type, and as a device they are the CPU, so Cytnx never
+  // allocates on a GPU because of a missing field.
   class PaddingReadBuffer : public std::streambuf {
   public:
     explicit PaddingReadBuffer(std::streambuf& source) : source_(&source) {}
@@ -207,12 +208,18 @@ namespace tcapi::detail {
       if (got < count) {
         ended_early_ = true;
         static_assert(cytnx::Device_class::cpu == -1, "0xFF bytes have to name the CPU as device");
-        std::fill_n(to, count, static_cast<char>(0xFF));
+        // A longer read is a shape or the element data, which nobody looks at after a failed load.
+        // Filling it would touch every page of what a corrupt size made Cytnx allocate.
+        if (count <= kLongestField) {
+          std::fill_n(to, count, static_cast<char>(0xFF));
+        }
       }
       return count;
     }
 
   private:
+    static constexpr std::streamsize kLongestField = sizeof(cytnx::cytnx_uint64);
+
     std::streambuf* source_;
     bool ended_early_ = false;
   };
