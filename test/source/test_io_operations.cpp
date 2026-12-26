@@ -831,7 +831,8 @@ TEST_CASE_FIXTURE(SaveFixture, "tcapi::load reads a FIFO") {
 }
 
 // From the first read its source cannot fill, or throws in, every read of a field's length gives
-// 0xFF bytes, a longer one leaves its target alone, and the stream that reads stays good.
+// 0xFF bytes, a longer one gets only what the source still had, and the stream that reads stays
+// good.
 TEST_CASE("PaddingReadBuffer fills what its source does not deliver") {
   const std::string padding(4, '\xFF');
   ScriptedSource source("abcdefgh", 8);
