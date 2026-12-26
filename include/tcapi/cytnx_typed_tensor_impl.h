@@ -163,6 +163,15 @@ namespace tcapi {
       return {t.template ptr_as<T>(), t.storage().size()};
     }
 
+    /// Whether to reduce `t`, which holds elements of type `T`, on its device rather than copy it
+    /// to the host: true when `t` is on a GPU and takes more than 64 KiB. Up to about that size the
+    /// latency of a copy, not the bandwidth of the link, makes up most of its cost, so copying `t`
+    /// costs little more than copying the result of a reduction, and the reduction is saved.
+    template <typename T> bool reduces_on_device(const cytnx::Tensor& t) {
+      constexpr std::size_t kMaxCopiedBytes = std::size_t{64} * 1024;
+      return t.device() != cytnx::Device.cpu && t.storage().size() * sizeof(T) > kMaxCopiedBytes;
+    }
+
     /// Runs `in_place` on a tensor holding `in`'s backend handle and moves that tensor into `out`
     /// only once `in_place` returns, so an error does not make `out` share `in`'s storage. A
     /// result that still shares `in`'s storage is cloned first. `in_place` may only replace the
@@ -1368,15 +1377,32 @@ namespace tcapi {
 
     // TCAPI V1, which requires epsilon >= 0: the comparison succeeds iff the
     // shapes match and max_i |a_i - b_i| <= epsilon, |.| the modulus for
-    // complex elements. Testing every element against epsilon, rather than
-    // taking a maximum first, also makes a NaN difference fail the comparison.
-    // The magnitudes are read on the host after a move to the CPU.
-    cytnx::Tensor diff = a.backend - b.backend;
-    cytnx::Tensor magnitude
-        = cytnx::linalg::Abs(diff).astype(cytnx::Type.Double).to(cytnx::Device.cpu).contiguous();
-    const double eps_magnitude = std::abs(static_cast<double>(epsilon));
-    return std::ranges::all_of(detail::host_values<double>(magnitude),
-                               [eps_magnitude](double m) { return m <= eps_magnitude; });
+    // complex elements. A magnitude |a_i - b_i| that is NaN also fails it.
+    using Real = real_t<TenT>;
+    // Passing the difference to Abs as a temporary, which is freed at once, made comparing small
+    // tensors on a GPU about 6 microseconds slower.
+    const cytnx::Tensor diff = a.backend - b.backend;
+    const cytnx::Tensor magnitude = cytnx::linalg::Abs(diff);
+    const Real tolerance = std::abs(epsilon);
+
+    if (detail::reduces_on_device<Real>(magnitude)) {
+      const auto read_scalar = [](const cytnx::Tensor& scalar) {
+        const cytnx::Tensor host = scalar.to(cytnx::Device.cpu);
+        return detail::host_values<Real>(host).front();
+      };
+      if (!(read_scalar(cytnx::linalg::Max(magnitude)) <= tolerance)) {
+        return false;
+      }
+      // Max can return a number although an element is NaN. Magnitudes are not negative, so their
+      // sum is NaN exactly when one of them is; an overflow makes it infinite instead.
+      return !std::isnan(read_scalar(cytnx::linalg::Sum(magnitude)));
+    }
+
+    // Testing every element against the tolerance, rather than taking a maximum
+    // first, makes a NaN fail here.
+    const cytnx::Tensor host = magnitude.to(cytnx::Device.cpu);
+    return std::ranges::all_of(detail::host_values<Real>(host),
+                               [tolerance](Real m) { return m <= tolerance; });
   }
 
   // Tensor Manipulation functions - independent implementations needed
