@@ -143,7 +143,7 @@ namespace tcapi {
     /// holds. They are in storage order, which is `t`'s element order when `t` is
     /// contiguous and can differ from it otherwise. The host can read and write through the span on
     /// any device: Cytnx allocates GPU storage as CUDA managed memory, and Storage::data calls
-    /// cudaDeviceSynchronize first.
+    /// cudaDeviceSynchronize first when the storage is on a GPU.
     template <typename T> std::span<T> storage_values(cytnx::Tensor& t) {
       return {t.storage().template data<T>(), t.storage().size()};
     }
@@ -154,9 +154,8 @@ namespace tcapi {
     }
 
     /// The elements of `t`, which must be on the CPU, read in storage order as `T`, which must be
-    /// the type of the elements it holds. Unlike storage_values, it does not synchronize the GPU,
-    /// so it suits a tensor already copied to the host. Throws std::logic_error when `t` is not on
-    /// the CPU.
+    /// the type of the elements it holds. It never synchronizes the GPU, so it takes only a tensor
+    /// already on the host: it throws std::logic_error when `t` is not on the CPU.
     template <typename T> std::span<const T> host_values(const cytnx::Tensor& t) {
       if (t.device() != cytnx::Device.cpu) {
         throw std::logic_error("tcapi: host_values needs a tensor on the CPU");
