@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cytnx.hpp>
 #include <functional>
 #include <initializer_list>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -271,5 +273,78 @@ TEST_CASE("TCAPI convert - a default-constructed input") {
     Out t2 = tcapi::zeros<Out>(*ctx, {2});
     tcapi::convert(*ctx, t1, *ctx, t2);
     CHECK(t2.backend.is_void());
+  }
+}
+
+// close copies up to 64 KiB of magnitudes to the host and reduces more than that on the GPU. Both
+// ways give the same result, so the sizes on either side of the limit are tested, and the choice
+// itself separately below.
+TEST_CASE_TEMPLATE_DEFINE("TCAPI close - differences copied to the host or reduced on a GPU", Ten,
+                          close_on_gpu) {
+  if (skip_without_gpu()) return;
+
+  using Elem = tcapi::elem_t<Ten>;
+  using Real = tcapi::real_t<Ten>;
+  constexpr Real kInf = std::numeric_limits<Real>::infinity();
+  constexpr Real kNaN = std::numeric_limits<Real>::quiet_NaN();
+  constexpr std::size_t kLimit = std::size_t{64} * 1024 / sizeof(Real);
+  tcapi::context_handle_t<Ten> ctx;
+  tcapi::create_context(ctx, 0);  // GPU 0
+
+  for (const std::size_t n : {kLimit, kLimit + 1, std::size_t{600000}}) {
+    CAPTURE(n);
+    const Ten zero = tcapi::zeros<Ten>(ctx, {n});
+    CHECK(tcapi::close(ctx, zero, zero, Real{0}));
+    CHECK(tcapi::close(ctx, zero, zero, Real{-1}));
+    CHECK_FALSE(tcapi::close(ctx, zero, zero, kNaN));
+
+    for (const std::size_t position : {std::size_t{0}, n / 2, n - 1}) {
+      CAPTURE(position);
+      const auto differing_by = [&](Real difference) {
+        Ten t = tcapi::zeros<Ten>(ctx, {n});
+        tcapi::set_elem(ctx, t, {position}, Elem(difference));
+        return t;
+      };
+      const Ten half = differing_by(Real{0.5});
+      CHECK(tcapi::close(ctx, zero, half, Real{0.5}));
+      CHECK_FALSE(tcapi::close(ctx, zero, half, Real{0.4375}));
+
+      const Ten infinite = differing_by(kInf);
+      CHECK(tcapi::close(ctx, zero, infinite, kInf));
+      CHECK_FALSE(tcapi::close(ctx, zero, infinite, std::numeric_limits<Real>::max()));
+
+      Ten nan = differing_by(kNaN);
+      CHECK_FALSE(tcapi::close(ctx, zero, nan, Real{0.5}));
+      CHECK_FALSE(tcapi::close(ctx, zero, nan, kInf));
+      if (position + 1 < n) {
+        tcapi::set_elem(ctx, nan, {position + 1}, Elem(kInf));
+        CHECK_FALSE(tcapi::close(ctx, zero, nan, kInf));
+      }
+    }
+  }
+  tcapi::destroy_context(ctx);
+}
+
+TEST_CASE_TEMPLATE_APPLY(close_on_gpu, tcapi::supported_ten_types_t);
+
+TEST_CASE("TCAPI reduces_on_device - more than 64 KiB on a GPU") {
+  const cytnx::Tensor at_limit = cytnx::zeros({8192}, cytnx::Type.Double);
+  const cytnx::Tensor above_limit = cytnx::zeros({8193}, cytnx::Type.Double);
+  CHECK_FALSE(tcapi::detail::reduces_on_device<double>(at_limit));
+  CHECK_FALSE(tcapi::detail::reduces_on_device<double>(above_limit));
+
+  if (skip_without_gpu()) return;
+  CHECK_FALSE(tcapi::detail::reduces_on_device<double>(at_limit.to(cytnx::Device.cuda)));
+  CHECK(tcapi::detail::reduces_on_device<double>(above_limit.to(cytnx::Device.cuda)));
+}
+
+TEST_CASE("TCAPI close - zero-size tensors are close") {
+  using Ten = tcapi::CytnxTensor<cytnx::cytnx_double>;
+  tcapi::CytnxContextHandle cpu_ctx;
+  tcapi::CytnxContextHandle default_ctx;
+  tcapi::create_context(default_ctx);  // GPU 0 when there is a GPU
+  for (auto* ctx : {&cpu_ctx, &default_ctx}) {
+    const Ten empty = tcapi::zeros<Ten>(*ctx, {0, 3});
+    CHECK(tcapi::close(*ctx, empty, empty, 0.0));
   }
 }
