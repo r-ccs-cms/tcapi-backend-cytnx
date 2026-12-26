@@ -14,7 +14,7 @@ namespace tcapi {
       return t.is_void() || t.dtype() == cytnx::Type_class::cy_typeid_v<ElemT>;
     }
 
-    /// Cytnx's name for the dtype `ElemT` maps to, for error messages.
+    /// Cytnx's name for the dtype `ElemT` maps to.
     template <typename ElemT> std::string dtype_name() {
       return cytnx::Type.getname(cytnx::Type_class::cy_typeid_v<ElemT>);
     }

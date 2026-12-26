@@ -30,20 +30,13 @@
 
 namespace tcapi {
 
-  // Helper: Convert elem_t<TenT> to cytnx::Type
   namespace detail {
+    /// The dtype `ElemT` maps to. Compiles only for the element types of the tensor types
+    /// supported_ten_types_t lists.
     template <typename ElemT> constexpr unsigned int elem_to_cytnx_type() {
-      if constexpr (std::is_same_v<ElemT, cytnx::cytnx_double>) {
-        return cytnx::Type.Double;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_float>) {
-        return cytnx::Type.Float;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_complex128>) {
-        return cytnx::Type.ComplexDouble;
-      } else if constexpr (std::is_same_v<ElemT, cytnx::cytnx_complex64>) {
-        return cytnx::Type.ComplexFloat;
-      } else {
-        static_assert(sizeof(ElemT) == 0, "Unsupported element type");
-      }
+      static_assert(tuple_contains_v<CytnxTensor<ElemT>, supported_ten_types_t>,
+                    "Unsupported element type");
+      return cytnx::Type_class::cy_typeid_v<ElemT>;
     }
 
     // `t` converted to the complex type of TenT's precision, cplx_ten_t<TenT>'s
