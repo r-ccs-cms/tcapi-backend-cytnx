@@ -48,8 +48,8 @@ namespace tcapi {
    * @throws std::runtime_error when the stored tensor's dtype is not the one the element type of
    * TenT maps to
    * @throws std::runtime_error when the file or stream cannot be read, or holds truncated data or
-   * data that is no tensor; for a path, the message names the file. A std::bad_alloc while the
-   * tensor is read passes through unchanged.
+   * data that Cytnx does not recognize as a tensor; for a path, the message names the file. A
+   * std::bad_alloc while the tensor is read passes through unchanged.
    */
   template <typename TenT, typename Storage>
   inline TenT load(context_handle_t<TenT>& ctx, Storage&& strg) {

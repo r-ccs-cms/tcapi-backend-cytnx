@@ -206,6 +206,7 @@ namespace tcapi::detail {
       }
       if (got < count) {
         ended_early_ = true;
+        static_assert(cytnx::Device_class::cpu == -1, "0xFF bytes have to name the CPU as device");
         std::fill_n(to, count, static_cast<char>(0xFF));
       }
       return count;
