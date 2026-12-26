@@ -47,6 +47,9 @@ namespace tcapi {
    * @return TenT Loaded tensor
    * @throws std::runtime_error when the stored tensor's dtype is not the one the element type of
    * TenT maps to
+   * @throws std::runtime_error when the load cannot otherwise be completed, truncated data and data
+   * that is no tensor included; for a path, the message names the file. A std::bad_alloc while the
+   * tensor is read passes through unchanged.
    */
   template <typename TenT, typename Storage>
   inline TenT load(context_handle_t<TenT>& ctx, Storage&& strg) {
