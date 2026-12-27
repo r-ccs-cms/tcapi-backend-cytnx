@@ -1177,7 +1177,7 @@ namespace {
                    {path, from_name, to_name, "tcapi::convert", "tcapi::real", "tcapi::imag"});
 
     // The same file read from a stream is rejected the same way.
-    // The stream closes before the file is removed, which Windows requires.
+    // The stream closes before the file is removed.
     {
       std::ifstream in(path, std::ios::binary);
       message = thrown_message<std::runtime_error>([&] { (void)tcapi::load<To>(ctx, in); });

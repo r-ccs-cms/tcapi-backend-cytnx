@@ -13,7 +13,7 @@
 
 - **CMake 3.25+**: Required for Cytnx
 - **C++20 compiler with a GNU-style command line**: GCC, Clang (AppleClang included), or Intel oneAPI icpx, whose standard library provides `std::format`, which Cytnx requires: libstdc++ from GCC 13 or later, or libc++ from LLVM 17 or later; configure checks for `std::format` and stops with an error when it is missing. With libstdc++, Clang must also be 16 or later, which configure does not check. AppleClang uses the libc++ that comes with Xcode or its Command Line Tools, which carries no LLVM release number
-- **Not supported**: compilers that CMake drives with MSVC's `cl` command-line syntax (MSVC, clang-cl, and the Intel oneAPI compilers on Windows); configuring with one stops with an error. Intel's classic `icpc` is not supported either: it cannot compile libstdc++'s `<format>`, which Cytnx requires
+- **Not supported**: Windows. Nor are, on any system, compilers that CMake drives with MSVC's `cl` command-line syntax (MSVC, clang-cl, and the Intel oneAPI compilers on Windows); configuring with one stops with an error. Intel's classic `icpc` is not supported either: it cannot compile libstdc++'s `<format>`, which Cytnx requires
 - **BLAS/LAPACK**: OpenBLAS recommended
 - **Cytnx**: Included as git submodule
 - **OpenMP**: For parallel computations
@@ -178,6 +178,8 @@ A plain `std::move` also compiles, but the moved-from tensor keeps sharing stora
 ### Saving and Loading
 
 `tcapi::load` reads a file as the element type it was saved with, and throws `std::runtime_error` for any other element type. To get another element type, load the saved one and change it: `tcapi::convert` casts real to complex and between precisions, and `tcapi::real` or `tcapi::imag` take a complex tensor to a real one.
+
+`tcapi::load` also throws `std::runtime_error` when it cannot find, open or read what it is given, when the path is a directory, and when the data is truncated or Cytnx does not recognize it as a tensor. The message names the path, the stream, or the temporary file a stream is copied to first.
 
 `tcapi::save` writes exactly the file its path names, with or without an extension; unlike `cytnx::Tensor::Save`, it appends no `.cytn` to a path without one. `tcapi::load` therefore reads a tensor back from the same path it was saved to.
 

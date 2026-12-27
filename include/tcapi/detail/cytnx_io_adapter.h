@@ -1,6 +1,10 @@
 #pragma once
 
-#include <cstddef>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <cstdlib>  // IWYU pragma: keep, for mkstemp, which <unistd.h> declares only on macOS
 #include <cytnx.hpp>
 #include <filesystem>
 #include <fstream>
@@ -8,7 +12,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -72,85 +75,190 @@ namespace tcapi::detail {
     }
   }
 
-  inline void remove_file_silent(const std::filesystem::path& path) {
+  // Opens an empty temporary file for reading and writing. No other call or process uses it: it
+  // is created exclusively and has no name left when this returns, so the system frees it when
+  // the stream closes, however that comes about. `operation` names the calling function in the
+  // messages.
+  inline std::fstream open_temporary(const std::string& operation) {
     std::error_code ec;
-    std::filesystem::remove(path, ec);
-  }
-
-  inline void rename_or_copy(const std::filesystem::path& from, const std::filesystem::path& to) {
-    std::error_code ec;
-    std::filesystem::remove(to, ec);
-    ec.clear();
-    std::filesystem::rename(from, to, ec);
+    const auto directory = std::filesystem::temp_directory_path(ec);
     if (ec) {
-      ec.clear();
-      std::filesystem::copy_file(from, to, std::filesystem::copy_options::overwrite_existing, ec);
-      if (ec) {
-        throw std::runtime_error("tcapi::save failed to finalize file move: " + ec.message());
+      throw std::runtime_error(operation
+                               + " found no directory for a temporary file: " + ec.message());
+    }
+    std::string name = (directory / "tcapi-io-XXXXXX").string();
+    const int descriptor = ::mkstemp(name.data());
+    if (descriptor == -1) {
+      const std::error_code reason(errno, std::generic_category());
+      throw std::runtime_error(operation + " could not create a temporary file in "
+                               + directory.string() + ": " + reason.message());
+    }
+    std::fstream file(name, std::ios::in | std::ios::out | std::ios::binary);
+    // Before the check of the open, so that a failed open leaves no file behind.
+    const bool removed = ::unlink(name.c_str()) == 0;
+    ::close(descriptor);
+    if (!file.is_open() || !removed) {
+      throw std::runtime_error(operation + " could not open and unlink its temporary file " + name);
+    }
+    return file;
+  }
+
+  // Moves `file` to its start after it was written, and returns its size. The flush comes first
+  // because the last writes can fail only there.
+  inline std::streamoff rewind_written(std::fstream& file, const std::string& operation) {
+    const std::streamoff size = file.flush().tellp();
+    if (size < 0 || !file.seekg(0)) {
+      throw std::runtime_error(operation + " failed while writing the temporary file");
+    }
+    return size;
+  }
+
+  // Passes every write on to `target` and remembers whether one did not go through.
+  class WriteCheckingBuffer : public std::streambuf {
+  public:
+    explicit WriteCheckingBuffer(std::streambuf& target) : target_(&target) {}
+
+    [[nodiscard]] bool failed() const { return failed_; }
+
+  protected:
+    int_type overflow(int_type ch) override {
+      if (traits_type::eq_int_type(ch, traits_type::eof())) {
+        return traits_type::not_eof(ch);
       }
-      remove_file_silent(from);
+      const int_type written = target_->sputc(traits_type::to_char_type(ch));
+      failed_ = failed_ || traits_type::eq_int_type(written, traits_type::eof());
+      return written;
     }
-  }
 
-  inline std::filesystem::path make_temp_cytn_file() {
-    auto base = std::filesystem::temp_directory_path()
-                / ("tcapi-io-"
-                   + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())));
-    base.replace_extension(".cytn");
-    return base;
-  }
-
-  inline void copy_stream_to_file(std::istream& in, const std::filesystem::path& path) {
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out.is_open()) {
-      throw std::runtime_error("tcapi::load failed to open temporary file for writing");
+    std::streamsize xsputn(const char* from, std::streamsize count) override {
+      const std::streamsize written = target_->sputn(from, count);
+      failed_ = failed_ || written < count;
+      return written;
     }
+
+  private:
+    std::streambuf* target_;
+    bool failed_ = false;
+  };
+
+  // Copies what is left in `in` to `file` and moves `file` to its start.
+  inline void copy_stream_to_file(std::istream& in, std::fstream& file) {
+    const bool was_bad = in.bad();
+    // The insertion fails only when it inserts nothing or the source throws, so the buffer
+    // reports the writes that fail after that.
+    WriteCheckingBuffer buffer(*file.rdbuf());
+    std::ostream out(&buffer);
     out << in.rdbuf();
-    if (!out) {
-      throw std::runtime_error("tcapi::load failed while writing to temporary file");
+    if (buffer.failed()) {
+      throw std::runtime_error("tcapi::load failed while writing the temporary file");
     }
-    out.close();
+    if (rewind_written(file, "tcapi::load") == 0) {
+      throw std::runtime_error("tcapi::load read nothing from the stream");
+    }
+    if (!out || (in.bad() && !was_bad)) {
+      throw std::runtime_error("tcapi::load failed while reading from the stream");
+    }
   }
 
-  inline void copy_file_to_stream(const std::filesystem::path& path, std::ostream& out) {
-    std::ifstream in(path, std::ios::binary);
-    if (!in.is_open()) {
-      throw std::runtime_error("tcapi::save failed to open temporary file for reading");
-    }
-    // Inserting in.rdbuf() would report nothing when `out` stops accepting bytes partway, since
+  // Copies the whole of `file`, just written, to `out`.
+  inline void copy_file_to_stream(std::fstream& file, std::ostream& out) {
+    const std::streamoff size = rewind_written(file, "tcapi::save");
+    // Inserting file.rdbuf() would report nothing when `out` stops accepting bytes partway, since
     // it fails only when it inserts none; write sets badbit on any short write.
     std::vector<char> buffer(std::size_t{1} << 16U);
-    std::streamsize copied = 0;
-    while (in.read(buffer.data(), static_cast<std::streamsize>(buffer.size())) || in.gcount() > 0) {
-      out.write(buffer.data(), in.gcount());
+    std::streamoff copied = 0;
+    while (file.read(buffer.data(), static_cast<std::streamsize>(buffer.size()))
+           || file.gcount() > 0) {
+      out.write(buffer.data(), file.gcount());
       if (!out) {
         throw std::runtime_error("tcapi::save failed while streaming tensor contents");
       }
-      copied += in.gcount();
+      copied += file.gcount();
     }
-    if (in.bad()) {
+    // Not file.bad(): libc++ reports a read error as the end of the file.
+    if (copied != size) {
       throw std::runtime_error("tcapi::save failed while reading the temporary file");
-    }
-    // A saved tensor is never empty, so an empty temporary file means something else truncated
-    // it after it was written.
-    if (copied == 0) {
-      throw std::runtime_error("tcapi::save read nothing from the temporary file");
     }
   }
 
-  inline void load_from_path(const std::filesystem::path& path, cytnx::Tensor& a) {
+  // Passes each block read, the only kind Cytnx makes, on to `source`. Once `source` ends early or
+  // throws, it remembers that and reports that read and every later one as complete, with 0xFF
+  // bytes for a field.
+  //
+  // Cytnx checks none of its reads. A std::fstream stops reading at the first end or exception of
+  // its buffer, so without this one Cytnx would go on with uninitialized fields. 0xFF bytes are no
+  // valid magic number, version or element type, and as a device they are the CPU, so Cytnx never
+  // allocates on a GPU because of a missing field.
+  class PaddingReadBuffer : public std::streambuf {
+  public:
+    explicit PaddingReadBuffer(std::streambuf& source) : source_(&source) {}
+
+    [[nodiscard]] bool ended_early() const { return ended_early_; }
+
+  protected:
+    std::streamsize xsgetn(char* to, std::streamsize count) override {
+      std::streamsize got = 0;
+      if (!ended_early_) {
+        try {
+          got = source_->sgetn(to, count);
+        } catch (...) {
+          got = 0;
+        }
+      }
+      if (got < count) {
+        ended_early_ = true;
+        static_assert(cytnx::Device_class::cpu == -1, "0xFF bytes have to name the CPU as device");
+        // A longer read is a shape or the element data, which nobody looks at after a failed load.
+        // Filling it would touch every page of what a corrupt size made Cytnx allocate.
+        if (count <= kLongestField) {
+          std::fill_n(to, count, static_cast<char>(0xFF));
+        }
+      }
+      return count;
+    }
+
+  private:
+    static constexpr std::streamsize kLongestField = sizeof(cytnx::cytnx_uint64);
+
+    std::streambuf* source_;
+    bool ended_early_ = false;
+  };
+
+  // Reads a tensor from `in`. `source` names where it comes from, for the messages.
+  inline cytnx::Tensor read_tensor(std::fstream in, const std::string& source) {
+    PaddingReadBuffer buffer(*in.rdbuf());
+    // std::fstream::rdbuf takes no argument; the one of std::ios replaces the buffer reads use.
+    static_cast<std::ios&>(in).rdbuf(&buffer);
+    cytnx::Tensor loaded;
+    try {
+      loaded._Load(in);
+    } catch (const std::logic_error& e) {
+      // A cytnx::error, or the std::length_error a std::vector throws for a corrupt order.
+      if (!buffer.ended_early()) {
+        throw std::runtime_error("tcapi::load failed to read " + source + ": " + e.what());
+      }
+    }
+    if (buffer.ended_early()) {
+      throw std::runtime_error("tcapi::load: " + source
+                               + " ends before its tensor does, or could not be read to its end");
+    }
+    return loaded;
+  }
+
+  inline cytnx::Tensor load_from_path(const std::filesystem::path& path) {
     std::error_code ec;
     if (!std::filesystem::exists(path, ec)) {
       throw std::runtime_error("tcapi::load could not find file: " + path.string());
     }
-
-    a = cytnx::Tensor::Load(path.string());
-  }
-
-  inline cytnx::Tensor load_from_path(const std::filesystem::path& path) {
-    cytnx::Tensor result;
-    load_from_path(path, result);
-    return result;
+    // A directory opens like a file, and only reading it fails.
+    if (std::filesystem::is_directory(path, ec)) {
+      throw std::runtime_error("tcapi::load cannot read a directory: " + path.string());
+    }
+    std::fstream in(path, std::ios::in | std::ios::binary);
+    if (!in.is_open()) {
+      throw std::runtime_error("tcapi::load could not open file: " + path.string());
+    }
+    return read_tensor(std::move(in), path.string());
   }
 
   // `source` names where the tensor was read from, for the message.
@@ -187,28 +295,31 @@ namespace tcapi::detail {
     return out;
   }
 
+  // Writes `a` to `out`, and rethrows a cytnx::error as std::runtime_error naming `target`; any
+  // other exception passes through unchanged.
+  // Tensor::Save, the call Cytnx documents for writing a tensor, takes only a path, and writes one
+  // without an extension to `<path>.cytn`. _Save, which Save calls once it has chosen the file,
+  // writes to the stream it is given.
+  inline void write_tensor(const cytnx::Tensor& a, std::fstream& out, const std::string& target) {
+    try {
+      a._Save(out);
+    } catch (const cytnx::error& e) {
+      throw std::runtime_error("tcapi::save failed while writing: " + target + ": " + e.what());
+    }
+  }
+
   // Writes `a` to `out`, opened on `path`, and closes it, whether or not the write throws; once
-  // this returns, the file is complete. A cytnx::error thrown while writing is rethrown as
-  // std::runtime_error naming the file; any other exception passes through unchanged.
-  // Tensor::Save, the call Cytnx documents for writing a tensor in the format Tensor::Load
-  // reads, would write a path without an extension to `<path>.cytn`. _Save, which Save calls
-  // once it has chosen the file, writes to the stream it is given, so the file written is the
-  // path tcapi::load reads.
+  // this returns, the file is complete.
   inline void write_and_close(const cytnx::Tensor& a, std::fstream& out,
                               const std::filesystem::path& path) {
     try {
-      a._Save(out);
+      write_tensor(a, out, path.string());
     } catch (...) {
       // Closing a stream whose exception mask is set can throw in place of the exception being
       // handled, so the mask is cleared before the close.
       out.exceptions(std::ios::goodbit);
       out.close();
-      try {
-        throw;
-      } catch (const cytnx::error& e) {
-        throw std::runtime_error("tcapi::save failed while writing: " + path.string() + ": "
-                                 + e.what());
-      }
+      throw;
     }
     out.close();
     if (out.fail()) {
@@ -263,16 +374,9 @@ namespace tcapi::detail {
         // NOLINTNEXTLINE(cppcoreguidelines-missing-std-forward): binds a temporary stream as well, and reads from strg without moving from it
         StorageLike&& strg, CytnxTensor<ElemT>& a) {
       (void)ctx;
-      auto tmp_path = make_temp_cytn_file();
-      copy_stream_to_file(strg, tmp_path);
-      cytnx::Tensor loaded;
-      try {
-        load_from_path(tmp_path, loaded);
-      } catch (...) {
-        remove_file_silent(tmp_path);
-        throw;
-      }
-      remove_file_silent(tmp_path);
+      auto file = open_temporary("tcapi::load");
+      copy_stream_to_file(strg, file);
+      auto loaded = read_tensor(std::move(file), "the stream");
       require_loaded_dtype<ElemT>(loaded, "the stream");
       a.backend = std::move(loaded);
     }
@@ -316,17 +420,9 @@ namespace tcapi::detail {
                                                      StorageLike& strg) {
       (void)ctx;
       require_savable(a.backend, "a stream");
-      auto tmp_path = make_temp_cytn_file();
-      // A failed open created nothing at tmp_path, so only what follows removes it on failure.
-      auto tmp_out = open_for_save(tmp_path);
-      try {
-        write_and_close(a.backend, tmp_out, tmp_path);
-        copy_file_to_stream(tmp_path, strg);
-      } catch (...) {
-        remove_file_silent(tmp_path);
-        throw;
-      }
-      remove_file_silent(tmp_path);
+      auto file = open_temporary("tcapi::save");
+      write_tensor(a.backend, file, "a temporary file");
+      copy_file_to_stream(file, strg);
     }
   };
 
