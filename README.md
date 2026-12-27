@@ -164,6 +164,10 @@ The functions follow the TCAPI specification linked above. This section covers b
 
 `tcapi::create_context(ctx)` binds `ctx` to GPU 0 when Cytnx reports a GPU, and to the CPU otherwise. `tcapi::create_context(ctx, gpu_id)` binds it to another GPU, and throws when Cytnx reports no GPU or `gpu_id` is out of range.
 
+### Normalization
+
+`tcapi::normalize` throws `std::domain_error` and leaves the tensors unchanged when the norm is 0, as it is for a tensor whose elements are all 0 and for one with a zero-size shape such as `{0, 3}`. When the norm is NaN, it returns NaN and makes every element of the result NaN.
+
 ### Copying and Moving
 
 `CytnxTensor` cannot be copied: `Tensor b = a;` and `b = a;` do not compile, because TCAPI V1 does not require tensors to be copyable. Duplicate a tensor with `tcapi::copy`, which makes a deep copy, and transfer one with `tcapi::move`, which leaves the source as `Tensor{}`:

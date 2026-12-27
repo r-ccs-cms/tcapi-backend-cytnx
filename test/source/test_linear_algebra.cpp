@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cytnx.hpp>
 #include <limits>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -136,6 +137,52 @@ TEST_CASE("TCAPI Matrix inverse - singular matrix error") {
 
   tcapi::destroy_context(ctx);
 }
+
+TEST_CASE_TEMPLATE_DEFINE("TCAPI normalize - a norm of 0 throws and changes nothing", Ten,
+                          normalize_zero_norm) {
+  tcapict::tcapi_test_fixture<Ten> fixture;
+  auto& ctx = fixture.context();
+
+  // The norm of a zero-size tensor is 0 too.
+  for (const auto& shape : {tcapi::shape_t<Ten>{2, 2}, tcapi::shape_t<Ten>{0, 3}}) {
+    CAPTURE(shape.front());
+    Ten in = tcapi::zeros<Ten>(ctx, shape);
+    const Ten in_before = tcapi::copy<Ten>(ctx, in);
+    Ten out = tcapi::fill<Ten>(ctx, {4}, 7.0);
+    const Ten out_before = tcapi::copy<Ten>(ctx, out);
+
+    CHECK_THROWS_WITH_AS(tcapi::normalize(ctx, in, out), "normalize: the norm is 0",
+                         std::domain_error);
+    CHECK(tcapi::close(ctx, out, out_before, 0));
+    CHECK_THROWS_WITH_AS(tcapi::normalize(ctx, in), "normalize: the norm is 0", std::domain_error);
+    CHECK(tcapi::close(ctx, in, in_before, 0));
+  }
+}
+
+TEST_CASE_TEMPLATE_APPLY(normalize_zero_norm, tcapi::supported_ten_types_t);
+
+TEST_CASE_TEMPLATE_DEFINE("TCAPI normalize - a NaN norm reaches every element", Ten,
+                          normalize_nan_norm) {
+  tcapict::tcapi_test_fixture<Ten> fixture;
+  auto& ctx = fixture.context();
+  const auto check_all_nan = [&ctx](Ten& t) {
+    CHECK(tcapi::shape(ctx, t) == tcapi::shape_t<Ten>{3});
+    tcapi::for_each(ctx, t,
+                    [](const tcapi::elem_t<Ten>& elem) { CHECK(std::isnan(std::abs(elem))); });
+  };
+
+  Ten in = tcapi::zeros<Ten>(ctx, {3});
+  tcapi::set_elem(ctx, in, {0}, std::numeric_limits<tcapi::real_t<Ten>>::quiet_NaN());
+  tcapi::set_elem(ctx, in, {1}, 1);
+  Ten out;
+
+  CHECK(std::isnan(tcapi::normalize(ctx, in, out)));
+  check_all_nan(out);
+  CHECK(std::isnan(tcapi::normalize(ctx, in)));
+  check_all_nan(in);
+}
+
+TEST_CASE_TEMPLATE_APPLY(normalize_nan_norm, tcapi::supported_ten_types_t);
 
 // diag(svs) truncated to chi_max, then to whatever `target` allows. Returns
 // how many singular values survived both, and the error trunc_svd reports for

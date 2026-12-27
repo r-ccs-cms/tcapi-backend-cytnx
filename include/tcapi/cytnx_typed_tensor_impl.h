@@ -395,24 +395,20 @@ namespace tcapi {
     return static_cast<real_t<TenT>>(a.backend.norm());
   }
 
-  // Normalize
-  template <typename TenT> real_t<TenT> normalize(context_handle_t<TenT>& ctx, TenT& inout) {
-    auto n = norm(ctx, inout);
-    if (n > 0) {
-      inout.backend = inout.backend / n;
+  // Normalize. When the norm is 0, throws std::domain_error and leaves the tensors unchanged. When
+  // the norm is NaN, returns it, and every element of the result is NaN.
+  template <typename TenT>
+  real_t<TenT> normalize(context_handle_t<TenT>& ctx, const TenT& in, TenT& out) {
+    const auto n = norm(ctx, in);
+    if (n == 0) {
+      throw std::domain_error("normalize: the norm is 0");
     }
+    out.backend = in.backend / n;
     return n;
   }
 
-  template <typename TenT>
-  real_t<TenT> normalize(context_handle_t<TenT>& ctx, const TenT& in, TenT& out) {
-    auto n = norm(ctx, in);
-    if (n > 0) {
-      out.backend = in.backend / n;
-    } else {
-      out.backend = in.backend.clone();
-    }
-    return n;
+  template <typename TenT> real_t<TenT> normalize(context_handle_t<TenT>& ctx, TenT& inout) {
+    return normalize(ctx, inout, inout);
   }
 
   // Scale
